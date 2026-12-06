@@ -95,7 +95,7 @@ The contained executable script "AppRun" will run the application.
 ### Anything else I should know about the AppImage builds?
 * (x86 only) The integrated scripts will inform about and try to handle low mmap addressing policies which would prevent SheepShaver from starting.
 * The option "sdlrender" is currently set to "software" to maximize compatibility. You can launch with opengl rendering from the menu item context menu. Do not expect much of a difference in performance.
-* To fight "phantom stuck keys" (issue #20), patches are applied which either disable X server key repetition while running (default, repetition inside emulator works) or send key events to the X server to workaround the bug (cleaner, but not default as it triggers security dialogs on Wayland). See `--fix-phantom-keys` in `--help` for modes.
+* To fight "phantom stuck keys" ([issue #20](https://github.com/Korkman/macemu-appimage-builder/issues/20)), patches are applied which either disable X server key repetition while running (default, repetition inside emulator works) or send key events to the X server to workaround the bug (cleaner, but not default as it triggers security dialogs on Wayland). See `--fix-phantom-keys` in `--help` for modes.
 
 ## Building your own
 

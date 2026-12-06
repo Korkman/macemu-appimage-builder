@@ -11,9 +11,6 @@
 Builds the popular classic Macintosh emulators BasiliskII (68k Macs) and SheepShaver (PowerPC Macs)
 from source ([kanjitalk755's repo](https://github.com/kanjitalk755/macemu)) for 32-/64-bit x86 and 64-bit ARM Linux and creates AppImages which run instantly on many Linux desktops.
 
-## Attention: Linux Kernel 6.5.x series on x86
-Some users of Linux Kernel series 6.5.x may find the required sysctl mmap setting ineffective, rendering SheepShaver unusable. Your distro may have patched the Kernel to address the issue, so updating to the latest patch version is worth a try. If that doesn't help, update to a more recent Kernel (6.6.0 and up) or downgrade to an older one (6.5.0 or lower), in any way your distro supports this.
-
 ## Usage
 Download the [latest builds](https://github.com/Korkman/macemu-appimage-builder/releases).
 
@@ -63,14 +60,13 @@ Guides for setting up SheepShaver and Basilisk II are available on the excellent
 ```
 nogui true
 ```
-to your .sheepshaver_prefs / .basilisk_ii_prefs is highly recommended so the settings GUI is skipped by default.
+to your .sheepshaver_prefs / .basilisk_ii_prefs is highly recommended so the settings GUI is skipped by default (the prefs file is overwritten on each startup otherwise, discarding comments).
 
 ### Multiple installations
 Multiple installations are possible, see [AppImage portable mode](https://docs.appimage.org/user-guide/portable-mode.html). The menu item installers will create and update only one instance, though, to keep things simple for users who move their single installation around and want to update the menu items. Copying and editing the menu item files is easy. Explore:
 ```
 $HOME/.local/share/applications/com.github.korkman.macemu.SheepShaver.desktop
 ```
-
 
 ### CLI help and version information
 ```
@@ -99,6 +95,7 @@ The contained executable script "AppRun" will run the application.
 ### Anything else I should know about the AppImage builds?
 * (x86 only) The integrated scripts will inform about and try to handle low mmap addressing policies which would prevent SheepShaver from starting.
 * The option "sdlrender" is currently set to "software" to maximize compatibility. You can launch with opengl rendering from the menu item context menu. Do not expect much of a difference in performance.
+* To fight "phantom stuck keys" (issue #20), patches are applied which either disable X server key repetition while running (default, repetition inside emulator works) or send key events to the X server to workaround the bug (cleaner, but not default as it triggers security dialogs on Wayland). See `--fix-phantom-keys` in `--help` for modes.
 
 ## Building your own
 

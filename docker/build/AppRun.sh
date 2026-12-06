@@ -12,6 +12,14 @@
 		echo
 	fi
 	
+	# print bundled SDL version(s) for diagnostics; runs before LD_LIBRARY_PATH is exported
+	# so that host grep does not load bundled libs (libsystemd, libselinux)
+	for SDLLIB in "${HERE}"/usr/lib/libSDL*.so*
+	do
+		[ -e "$SDLLIB" ] || continue
+		echo "Bundled ${SDLLIB##*/}: $(grep -a -o -m1 -E 'SDL-[0-9][0-9.]*(-release-[0-9.]*)?' "$SDLLIB" || echo unknown)"
+	done
+	
 	# run host tools BEFORE exporting LD_LIBRARY_PATH: bundled libs (e.g. libsystemd,
 	# libselinux) may be incompatible with the host's coreutils
 	EXEC=$(grep -e '^Exec=.*' "${HERE}"/*.desktop | head -n 1 | cut -d "=" -f 2 | cut -d " " -f 1)
@@ -69,7 +77,7 @@
 	cd "$APPIMAGE_DIR"
 	
 	# NOTE: added --sdlrender software as a more conservative default (fixes crashes on Fedora 36)
-	if [ "${pauseAfterExecution:-no}" = "yes" ]
+	if [ "${MACEMU_PAUSE_AFTER_RUN:-0}" = "1" ]
 	then
 		"${EXEC}" --sdlrender software "$@"
 		echo "Press enter to continue ..."; read -r enter

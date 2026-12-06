@@ -112,7 +112,7 @@ RUN [ "$SDL" != 2 ] || make -j $(nproc)
 RUN [ "$SDL" != 2 ] || make install
 
 # compile SDL3
-RUN [ "$SDL" != 3 ] || git clone --depth 1 --branch release-3.4.10 https://github.com/libsdl-org/SDL .
+RUN [ "$SDL" != 3 ] || git clone --depth 1 --branch release-3.4.22 https://github.com/libsdl-org/SDL .
 # dependency list from official guide
 RUN [ "$SDL" != 3 ] || apt-get -y --no-install-recommends install build-essential git make \
 	pkg-config cmake ninja-build gnome-desktop-testing libasound2-dev libpulse-dev \
@@ -153,6 +153,10 @@ WORKDIR /usr/local/src
 FROM buildenv AS buildenv-src-local
 COPY build/macemu /usr/local/src/macemu
 WORKDIR /usr/local/src/macemu
+COPY build/release-held-keys.patch /build/
+RUN patch -p1 < /build/release-held-keys.patch
+COPY build/xtest-key-reset.patch /build/
+RUN patch -p1 < /build/xtest-key-reset.patch
 
 
 
@@ -161,6 +165,10 @@ FROM buildenv AS buildenv-src-git
 ARG MACEMU_GIT_ARGS="--depth 1 https://github.com/kanjitalk755/macemu"
 RUN git clone $MACEMU_GIT_ARGS macemu
 WORKDIR /usr/local/src/macemu
+COPY build/release-held-keys.patch /build/
+RUN patch -p1 < /build/release-held-keys.patch
+COPY build/xtest-key-reset.patch /build/
+RUN patch -p1 < /build/xtest-key-reset.patch
 
 
 
@@ -175,7 +183,7 @@ ARG SDL="2"
 WORKDIR /usr/local/src/macemu/BasiliskII/src/Unix
 RUN NO_CONFIGURE=1 ./autogen.sh
 RUN \
-	./configure \
+	LIBS=-ldl ./configure \
 	$([ "$SDL" = 3 ] && echo -n "--with-sdl3" || echo -n "") \
 	--enable-sdl-video=yes \
 	--enable-sdl-audio=yes \
@@ -223,6 +231,8 @@ RUN APPDIR=./AppDir /build/bundle-gtk2.sh
 COPY build/apprun-hook-help.sh AppDir/apprun-hooks/05-apprun-hook-help.sh
 COPY build/apprun-hook-install.sh AppDir/apprun-hooks/10-apprun-hook-install.sh
 COPY build/apprun-hook-clear-clip.sh AppDir/apprun-hooks/20-apprun-hook-clear-clip.sh
+COPY build/apprun-hook-key-reset.sh AppDir/apprun-hooks/25-apprun-hook-key-reset.sh
+COPY build/apprun-hook-pause.sh AppDir/apprun-hooks/30-apprun-hook-pause.sh
 RUN [ "$PACKAGING" != "linuxdeploy" ] || linuxdeploy \
 	--appdir AppDir \
 	--desktop-file=/build/BasiliskII.desktop \
@@ -270,7 +280,7 @@ WORKDIR /usr/local/src/macemu/SheepShaver/src/Unix
 RUN NO_CONFIGURE=1 ./autogen.sh
 
 RUN  \
-	./configure \
+	LIBS=-ldl ./configure \
 	$([ "$SDL" = 3 ] && echo -n "--with-sdl3" || echo -n "") \
 	$([ "$SKIP_BINCUE" = y ] && echo -n "" || echo -n "--with-bincue") \
 	$([ "$SKIP_VHD" = y ] && echo -n "" || echo -n "--with-libvhd") \
@@ -315,6 +325,8 @@ COPY build/apprun-hook-help.sh AppDir/apprun-hooks/05-apprun-hook-help.sh
 COPY build/apprun-hook-install.sh AppDir/apprun-hooks/10-apprun-hook-install.sh
 COPY build/apprun-hook-mmap.sh AppDir/apprun-hooks/20-apprun-hook-mmap.sh
 COPY build/apprun-hook-clear-clip.sh AppDir/apprun-hooks/20-apprun-hook-clear-clip.sh
+COPY build/apprun-hook-key-reset.sh AppDir/apprun-hooks/25-apprun-hook-key-reset.sh
+COPY build/apprun-hook-pause.sh AppDir/apprun-hooks/30-apprun-hook-pause.sh
 RUN if [ "$SKIP_NATMEM" = n ]; then rm AppDir/apprun-hooks/20-apprun-hook-mmap.sh; fi
 RUN [ "$PACKAGING" != "linuxdeploy" ] || linuxdeploy \
 	--appdir AppDir \
@@ -323,6 +335,7 @@ RUN [ "$PACKAGING" != "linuxdeploy" ] || linuxdeploy \
 	--custom-apprun /build/AppRun.sh \
 	--executable ./SheepShaver \
 	--executable /usr/bin/xsel \
+	--library /usr/lib/$(</ARCHDIR)libXtst.so.6 \
 	--library /usr/lib/$(</ARCHDIR)libpango-1.0.so.0 \
 	--library /usr/lib/$(</ARCHDIR)libpangoft2-1.0.so.0 \
 	--library /usr/lib/$(</ARCHDIR)libpangocairo-1.0.so.0 \

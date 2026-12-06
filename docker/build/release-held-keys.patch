@@ -1,0 +1,113 @@
+diff --git a/BasiliskII/src/SDL/video_sdl2.cpp b/BasiliskII/src/SDL/video_sdl2.cpp
+index 3c116e67..a9354780 100644
+--- a/BasiliskII/src/SDL/video_sdl2.cpp
++++ b/BasiliskII/src/SDL/video_sdl2.cpp
+@@ -133,6 +133,14 @@ static const bool use_vosf = false;					// VOSF not possible
+ static bool ctrl_down = false;						// Flag: Ctrl key pressed (for use with hotkeys)
+ static bool opt_down = false;						// Flag: Opt/Alt key pressed (for use with hotkeys)
+ static bool cmd_down = false;						// Flag: Cmd/Super/Win key pressed (for use with hotkeys)
++
++// Clear any keys left down in the emulated keyboard (e.g. after a lost key-up event)
++static void release_all_keys(void)
++{
++	ADBReleaseAllKeys();
++	ctrl_down = opt_down = cmd_down = false;
++}
++
+ static bool quit_full_screen = false;				// Flag: DGA close requested from redraw thread
+ static bool emerg_quit = false;						// Flag: Ctrl-Esc pressed, emergency quit requested from MacOS thread
+ static bool emul_suspended = false;					// Flag: Emulator suspended
+@@ -774,6 +782,7 @@ static SDL_Surface *init_sdl_video(int width, int height, int depth, Uint32 flag
+ 			shutdown_sdl_video();
+ 			return NULL;
+ 		}
++		release_all_keys();
+ 		set_window_name();
+ 	}
+ 	if (flags & SDL_WINDOW_FULLSCREEN) SDL_SetWindowGrab(sdl_window, SDL_TRUE);
+@@ -2450,6 +2459,11 @@ static void handle_events(void)
+ 					case SDL_WINDOWEVENT_EXPOSED:
+ 						force_complete_window_refresh();
+ 						break;
++
++					// Stale key-down state may survive focus changes; start from a clean keyboard
++					case SDL_WINDOWEVENT_FOCUS_GAINED:
++						release_all_keys();
++						break;
+ 					
+ 					// Force a complete window refresh when activating, to avoid redraw artifacts otherwise.
+ 					case SDL_WINDOWEVENT_RESTORED:
+diff --git a/BasiliskII/src/SDL/video_sdl3.cpp b/BasiliskII/src/SDL/video_sdl3.cpp
+index 5621a727..74091e93 100644
+--- a/BasiliskII/src/SDL/video_sdl3.cpp
++++ b/BasiliskII/src/SDL/video_sdl3.cpp
+@@ -136,6 +136,14 @@ static const bool use_vosf = false;					// VOSF not possible
+ static bool ctrl_down = false;						// Flag: Ctrl key pressed (for use with hotkeys)
+ static bool opt_down = false;						// Flag: Opt/Alt key pressed (for use with hotkeys)
+ static bool cmd_down = false;						// Flag: Cmd/Super/Win key pressed (for use with hotkeys)
++
++// Clear any keys left down in the emulated keyboard (e.g. after a lost key-up event)
++static void release_all_keys(void)
++{
++	ADBReleaseAllKeys();
++	ctrl_down = opt_down = cmd_down = false;
++}
++
+ static bool quit_full_screen = false;				// Flag: DGA close requested from redraw thread
+ static bool emerg_quit = false;						// Flag: Ctrl-Esc pressed, emergency quit requested from MacOS thread
+ static bool emul_suspended = false;					// Flag: Emulator suspended
+@@ -765,6 +773,7 @@ static SDL_Surface *init_sdl_video(int width, int height, int depth, Uint32 flag
+ 			return NULL;
+ 		}
+ 		SDL_SyncWindow(sdl_window); // needed for fullscreen
++		release_all_keys();
+ 		set_window_name();
+ 	}
+ 	
+@@ -2408,6 +2417,11 @@ static void handle_events(void)
+ 				// Hidden parts exposed, force complete refresh of window
+ 				force_complete_window_refresh();
+ 				break;
++
++			case SDL_EVENT_WINDOW_FOCUS_GAINED:
++				// Stale key-down state may survive focus changes; start from a clean keyboard
++				release_all_keys();
++				break;
+ 					
+ 			case SDL_EVENT_WINDOW_RESTORED:
+ 				// Force a complete window refresh when activating, to avoid redraw artifacts otherwise.
+diff --git a/BasiliskII/src/adb.cpp b/BasiliskII/src/adb.cpp
+index 0b241e95..54fed8a8 100644
+--- a/BasiliskII/src/adb.cpp
++++ b/BasiliskII/src/adb.cpp
+@@ -332,6 +332,18 @@ void ADBKeyUp(int code)
+ 	TriggerInterrupt();
+ }
+ 
++/*
++ *  Release all keys that are currently marked as down in the matrix
++ */
++
++void ADBReleaseAllKeys(void)
++{
++	for (int code = 0; code < 128; code++) {
++		if (MATRIX(code))
++			ADBKeyUp(code);
++	}
++}
++
+ 
+ /*
+  *  ADB interrupt function (executed as part of 60Hz interrupt)
+diff --git a/BasiliskII/src/include/adb.h b/BasiliskII/src/include/adb.h
+index 05dda030..cf5d4a1c 100644
+--- a/BasiliskII/src/include/adb.h
++++ b/BasiliskII/src/include/adb.h
+@@ -32,6 +32,7 @@ extern void ADBMouseUp(int button);
+ 
+ extern void ADBKeyDown(int code);
+ extern void ADBKeyUp(int code);
++extern void ADBReleaseAllKeys(void);
+ 
+ extern void ADBInterrupt(void);
+ 

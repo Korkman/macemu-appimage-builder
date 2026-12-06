@@ -1,0 +1,224 @@
+--- a/BasiliskII/src/SDL/video_sdl3.cpp
++++ b/BasiliskII/src/SDL/video_sdl3.cpp
+@@ -47,6 +47,8 @@
+ #include <errno.h>
+ #include <vector>
+ #include <string>
++#include <cstring>
++#include <dlfcn.h>
+ #include <math.h>
+ 
+ #ifdef SDL_PLATFORM_MACOS
+@@ -144,6 +146,176 @@
+ 	ctrl_down = opt_down = cmd_down = false;
+ }
+ 
++// SDL sometimes receives phantom key presses when the window is created or focused. The X server then autorepeats them.
++// MACEMU_FIX_PHANTOM_KEYS selects the workaround: "set-repeat" (default), "send-key" or "none".
++enum { PHANTOM_NONE, PHANTOM_SEND_KEY, PHANTOM_SET_REPEAT };
++
++static int phantom_key_mode()
++{
++	const char *env = getenv("MACEMU_FIX_PHANTOM_KEYS");
++	if (env && strcmp(env, "none") == 0)
++		return PHANTOM_NONE;
++	if (env && strcmp(env, "send-key") == 0)
++		return PHANTOM_SEND_KEY;
++	return PHANTOM_SET_REPEAT;
++}
++
++// send-key: release every X keycode the server reports as down (XQueryKeymap), via XTest.
++// Key events from SDL are dropped until those releases have arrived, then the emulated
++// keyboard is cleared. Requires libXtst.
++static bool key_input_blocked = false;
++static int keys_pending_release = 0;
++static Uint64 key_block_deadline = 0;
++
++// Returns true if the SDL key event must not reach ADB
++static bool drop_key_event(bool is_up)
++{
++	if (!key_input_blocked)
++		return false;
++	if (is_up && keys_pending_release > 0)
++		keys_pending_release--;
++	bool done = keys_pending_release == 0 || SDL_GetTicks() >= key_block_deadline;
++	if (done) {
++		key_input_blocked = false;
++		release_all_keys();
++	}
++	return !done || is_up;
++}
++
++static void send_key_reset(SDL_Window *window)
++{
++	typedef int (*fake_key_fn)(void *, unsigned int, int, unsigned long);
++	typedef int (*flush_fn)(void *);
++	typedef int (*query_keymap_fn)(void *, char *);
++	static fake_key_fn fake_key = NULL;
++	static flush_fn flush = NULL;
++	static query_keymap_fn query_keymap = NULL;
++	static bool looked_up = false;
++
++	if (!looked_up) {
++		looked_up = true;
++		void *xtst = dlopen("libXtst.so.6", RTLD_LAZY);
++		void *x11 = dlopen("libX11.so.6", RTLD_LAZY);
++		if (xtst && x11) {
++			fake_key = (fake_key_fn)dlsym(xtst, "XTestFakeKeyEvent");
++			flush = (flush_fn)dlsym(x11, "XFlush");
++			query_keymap = (query_keymap_fn)dlsym(x11, "XQueryKeymap");
++		}
++	}
++	if (!fake_key || !flush || !query_keymap || !window)
++		return;
++
++	void *display = SDL_GetPointerProperty(SDL_GetWindowProperties(window),
++		SDL_PROP_WINDOW_X11_DISPLAY_POINTER, NULL);
++	if (!display)
++		return;
++
++	char keys[32];
++	query_keymap(display, keys);
++	int count = 0;
++	key_input_blocked = true;
++	for (unsigned int kc = 8; kc < 256; kc++) {
++		if (keys[kc / 8] & (1 << (kc % 8))) {
++			fake_key(display, kc, 0, 0);
++			count++;
++		}
++	}
++	flush(display);
++
++	keys_pending_release = count;
++	key_block_deadline = SDL_GetTicks() + 500;
++	key_input_blocked = count > 0;
++}
++
++// set-repeat: same as 'xset -r' and 'xset r on' on the X server. Uses its own connection,
++// so the restore at exit still works after SDL has shut down.
++typedef struct {
++	int key_click_percent;
++	int bell_percent;
++	unsigned int bell_pitch;
++	unsigned int bell_duration;
++	unsigned long led_mask;
++	int global_auto_repeat;
++	char auto_repeats[32];
++} x11_keyboard_state;
++
++static void *x11_display = NULL;
++static void (*x11_get_control)(void *, x11_keyboard_state *) = NULL;
++static int (*x11_auto_repeat_on)(void *) = NULL;
++static int (*x11_auto_repeat_off)(void *) = NULL;
++static int (*x11_flush)(void *) = NULL;
++static int saved_auto_repeat = -1;	// original global autorepeat while we have it off, -1 otherwise
++
++static bool x11_load()
++{
++	static bool loaded = false;
++	if (loaded)
++		return x11_display != NULL;
++	loaded = true;
++
++	void *x11 = dlopen("libX11.so.6", RTLD_LAZY);
++	if (!x11)
++		return false;
++	typedef void *(*open_fn)(const char *);
++	open_fn open_display = (open_fn)dlsym(x11, "XOpenDisplay");
++	x11_get_control = (void (*)(void *, x11_keyboard_state *))dlsym(x11, "XGetKeyboardControl");
++	x11_auto_repeat_on = (int (*)(void *))dlsym(x11, "XAutoRepeatOn");
++	x11_auto_repeat_off = (int (*)(void *))dlsym(x11, "XAutoRepeatOff");
++	x11_flush = (int (*)(void *))dlsym(x11, "XFlush");
++	if (!open_display || !x11_get_control || !x11_auto_repeat_on || !x11_auto_repeat_off || !x11_flush)
++		return false;
++	x11_display = open_display(NULL);
++	return x11_display != NULL;
++}
++
++static void restore_auto_repeat()
++{
++	if (saved_auto_repeat < 0)
++		return;
++	if (saved_auto_repeat)
++		x11_auto_repeat_on(x11_display);
++	else
++		x11_auto_repeat_off(x11_display);
++	x11_flush(x11_display);
++	saved_auto_repeat = -1;
++}
++
++static void disable_auto_repeat()
++{
++	static bool exit_hook_registered = false;
++	if (!x11_load())
++		return;
++	if (saved_auto_repeat < 0) {
++		x11_keyboard_state state;
++		x11_get_control(x11_display, &state);
++		saved_auto_repeat = state.global_auto_repeat;
++	}
++	if (!exit_hook_registered) {
++		exit_hook_registered = true;
++		atexit(restore_auto_repeat);
++	}
++	x11_auto_repeat_off(x11_display);
++	x11_flush(x11_display);
++}
++
++// Called at window creation and on focus gained
++static void apply_phantom_key_fix(SDL_Window *window)
++{
++	const char *driver = SDL_GetCurrentVideoDriver();
++	if (!driver || strcmp(driver, "x11") != 0)
++		return;
++	switch (phantom_key_mode()) {
++		case PHANTOM_SEND_KEY:
++			send_key_reset(window);
++			break;
++		case PHANTOM_SET_REPEAT:
++			disable_auto_repeat();
++			break;
++		case PHANTOM_NONE:
++			break;
++	}
++}
++
+ static bool quit_full_screen = false;				// Flag: DGA close requested from redraw thread
+ static bool emerg_quit = false;						// Flag: Ctrl-Esc pressed, emergency quit requested from MacOS thread
+ static bool emul_suspended = false;					// Flag: Emulator suspended
+@@ -774,6 +946,7 @@
+ 		}
+ 		SDL_SyncWindow(sdl_window); // needed for fullscreen
+ 		release_all_keys();
++		apply_phantom_key_fix(sdl_window);
+ 		set_window_name();
+ 	}
+ 	
+@@ -2365,6 +2538,8 @@
+ 
+ 			// Keyboard
+ 			case SDL_EVENT_KEY_DOWN: {
++				if (drop_key_event(false))
++					break;
+ 				if (event.key.repeat)
+ 					break;
+ 				int code = CODE_INVALID;
+@@ -2392,6 +2567,8 @@
+ 				break;
+ 			}
+ 			case SDL_EVENT_KEY_UP: {
++				if (drop_key_event(true))
++					break;
+ 				int code = CODE_INVALID;
+ 				if (use_keycodes && event2keycode(event.key, false) != CODE_HOTKEY)
+ 					code = keycode_table[event.key.scancode & 0xff];
+@@ -2421,7 +2598,9 @@
+ 			case SDL_EVENT_WINDOW_FOCUS_GAINED:
+ 				// Stale key-down state may survive focus changes; start from a clean keyboard
+ 				release_all_keys();
++				apply_phantom_key_fix(sdl_window);
+ 				break;
++
+ 					
+ 			case SDL_EVENT_WINDOW_RESTORED:
+ 				// Force a complete window refresh when activating, to avoid redraw artifacts otherwise.

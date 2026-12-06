@@ -6,11 +6,26 @@
 	set -eu
 	
 	me="$0"
-	skipMmapChecks=${skipMmapChecks:-no}
-	if [ "$skipMmapChecks" = "yes" ]
+	if [ "${skipMmapChecks:-no}" = "yes" ]
 	then
-		return
+		export MACEMU_MMAP_CHECK=0
 	fi
+
+	_count=$#
+	while [ "$_count" -gt 0 ]
+	do
+		_arg="$1"
+		shift
+		_count=$((_count - 1))
+		case "$_arg" in
+			--no-mmap-check)
+				export MACEMU_MMAP_CHECK=0
+				;;
+			*)
+				set -- "$@" "$_arg"
+				;;
+		esac
+	done
 	
 	mmapVisibleTerminal="unknown"
 	
@@ -18,8 +33,13 @@
 	then
 		echo "  --mmap-visible-terminal"
 		echo "    (internally used only) Show mmap dialogs and exit."
-		echo "  skipMmapChecks=no (environment variable)"
-		echo "    Set to 'yes' to disable mmap checks."
+		echo "  --no-mmap-check (MACEMU_MMAP_CHECK=0)"
+		echo "    Skip the mmap_min_addr and SELinux checks (same as MACEMU_MMAP_CHECK=0)."
+		return
+	fi
+
+	if [ "${MACEMU_MMAP_CHECK:-1}" = "0" ]
+	then
 		return
 	fi
 	

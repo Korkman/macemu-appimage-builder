@@ -1,3 +1,5 @@
+diff --git a/BasiliskII/src/SDL/video_sdl3.cpp b/BasiliskII/src/SDL/video_sdl3.cpp
+index b1fe671..1f4ecfd 100644
 --- a/BasiliskII/src/SDL/video_sdl3.cpp
 +++ b/BasiliskII/src/SDL/video_sdl3.cpp
 @@ -47,6 +47,8 @@
@@ -6,10 +8,10 @@
  #include <string>
 +#include <cstring>
 +#include <dlfcn.h>
+ #include <new>
  #include <math.h>
  
- #ifdef SDL_PLATFORM_MACOS
-@@ -144,6 +146,176 @@
+@@ -145,6 +147,181 @@ static void release_all_keys(void)
  	ctrl_down = opt_down = cmd_down = false;
  }
  
@@ -169,6 +171,11 @@
 +static void apply_phantom_key_fix(SDL_Window *window)
 +{
 +	const char *driver = SDL_GetCurrentVideoDriver();
++	static bool driver_reported = false;
++	if (!driver_reported) {
++		driver_reported = true;
++		fprintf(stderr, "Using SDL Video Driver: %s\n", driver ? driver : "(none)");
++	}
 +	if (!driver || strcmp(driver, "x11") != 0)
 +		return;
 +	switch (phantom_key_mode()) {
@@ -186,7 +193,7 @@
  static bool quit_full_screen = false;				// Flag: DGA close requested from redraw thread
  static bool emerg_quit = false;						// Flag: Ctrl-Esc pressed, emergency quit requested from MacOS thread
  static bool emul_suspended = false;					// Flag: Emulator suspended
-@@ -774,6 +946,7 @@
+@@ -777,6 +955,7 @@ static SDL_Surface *init_sdl_video(int width, int height, int depth, Uint32 flag
  		}
  		SDL_SyncWindow(sdl_window); // needed for fullscreen
  		release_all_keys();
@@ -194,7 +201,7 @@
  		set_window_name();
  	}
  	
-@@ -2365,6 +2538,8 @@
+@@ -2376,6 +2555,8 @@ static void handle_events(void)
  
  			// Keyboard
  			case SDL_EVENT_KEY_DOWN: {
@@ -203,7 +210,7 @@
  				if (event.key.repeat)
  					break;
  				int code = CODE_INVALID;
-@@ -2392,6 +2567,8 @@
+@@ -2403,6 +2584,8 @@ static void handle_events(void)
  				break;
  			}
  			case SDL_EVENT_KEY_UP: {
@@ -212,7 +219,7 @@
  				int code = CODE_INVALID;
  				if (use_keycodes && event2keycode(event.key, false) != CODE_HOTKEY)
  					code = keycode_table[event.key.scancode & 0xff];
-@@ -2421,7 +2598,9 @@
+@@ -2432,7 +2615,9 @@ static void handle_events(void)
  			case SDL_EVENT_WINDOW_FOCUS_GAINED:
  				// Stale key-down state may survive focus changes; start from a clean keyboard
  				release_all_keys();

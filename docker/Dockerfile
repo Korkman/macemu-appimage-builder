@@ -153,10 +153,8 @@ WORKDIR /usr/local/src
 FROM buildenv AS buildenv-src-local
 COPY build/macemu /usr/local/src/macemu
 WORKDIR /usr/local/src/macemu
-COPY build/release-held-keys.patch /build/
-RUN patch -p1 < /build/release-held-keys.patch
-COPY build/xtest-key-reset.patch /build/
-RUN patch -p1 < /build/xtest-key-reset.patch
+COPY build/apply-patches.sh build/*.patch /build/
+RUN /build/apply-patches.sh /build
 
 
 
@@ -165,10 +163,8 @@ FROM buildenv AS buildenv-src-git
 ARG MACEMU_GIT_ARGS="--depth 1 https://github.com/kanjitalk755/macemu"
 RUN git clone $MACEMU_GIT_ARGS macemu
 WORKDIR /usr/local/src/macemu
-COPY build/release-held-keys.patch /build/
-RUN patch -p1 < /build/release-held-keys.patch
-COPY build/xtest-key-reset.patch /build/
-RUN patch -p1 < /build/xtest-key-reset.patch
+COPY build/apply-patches.sh build/*.patch /build/
+RUN /build/apply-patches.sh /build
 
 
 

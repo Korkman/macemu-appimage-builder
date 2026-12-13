@@ -7,6 +7,7 @@ ENV DEBIAN_FRONTEND='noninteractive'
 # download dependencies
 # retry transient download failures (e.g. 404s from flaky CDN edges)
 RUN echo 'Acquire::Retries "10";' > /etc/apt/apt.conf.d/99retries
+RUN echo 'Acquire::ForceIPv4 "true";' > /etc/apt/apt.conf.d/99force-ipv4
 RUN apt-get update
 RUN apt-get -y --no-install-recommends install \
 	# for macemu \

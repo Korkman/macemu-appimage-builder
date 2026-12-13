@@ -1,0 +1,27 @@
+name: Debug resolver
+
+# manual diagnostics: checks DNS resolution inside build containers for the bullseye and focal bases
+
+on:
+  workflow_dispatch:
+
+jobs:
+  resolver:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        base: ["debian/eol:bullseye", "ubuntu:focal"]
+        platform: ["linux/amd64", "linux/386"]
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+
+      - name: Resolver test
+        run: |
+          docker build \
+            --progress=plain \
+            --platform ${{ matrix.platform }} \
+            --build-arg BASE=${{ matrix.base }} \
+            -f docker/debug/resolver.Dockerfile \
+            docker/debug

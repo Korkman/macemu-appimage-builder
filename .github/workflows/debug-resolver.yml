@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        base: ["debian/eol:bullseye"]
+        base: ["debian:bookworm"]
         platform: ["linux/amd64", "linux/386"]
     steps:
       - name: Checkout repo

@@ -36,5 +36,15 @@ jobs:
             --progress=plain \
             --platform ${{ matrix.platform }} \
             --build-arg BASE=${{ matrix.base }} \
+            -t resolver-test \
             -f docker/debug/resolver.Dockerfile \
             docker/debug
+
+      - name: Raw socket test (default vs unconfined seccomp)
+        run: |
+          echo "== default seccomp"
+          docker run --rm --platform ${{ matrix.platform }} --entrypoint perl resolver-test \
+            -MSocket -e 'socket(S,PF_INET,SOCK_DGRAM,getprotobyname("udp")) or die "socket: $!\n"; print "socket ok\n"' || true
+          echo "== seccomp=unconfined"
+          docker run --rm --platform ${{ matrix.platform }} --security-opt seccomp=unconfined --entrypoint perl resolver-test \
+            -MSocket -e 'socket(S,PF_INET,SOCK_DGRAM,getprotobyname("udp")) or die "socket: $!\n"; print "socket ok\n"' || true

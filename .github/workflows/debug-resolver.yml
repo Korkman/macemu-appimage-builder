@@ -17,6 +17,19 @@ jobs:
       - name: Checkout repo
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
 
+      - name: Set Docker daemon DNS to 1.1.1.1
+        run: |
+          sudo python3 -c '
+          import json, os
+          p = "/etc/docker/daemon.json"
+          d = json.load(open(p)) if os.path.exists(p) else {}
+          d["dns"] = ["1.1.1.1"]
+          json.dump(d, open(p, "w"), indent=2)
+          '
+          sudo systemctl restart docker
+          docker info --format 'DNS: {{.}}' >/dev/null
+          cat /etc/docker/daemon.json
+
       - name: Resolver test
         run: |
           docker build \

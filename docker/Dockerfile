@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1
 ARG DISTRO=debian/eol:bullseye
 ARG MACEMU_SOURCE="git"
 FROM $DISTRO AS buildenv
@@ -7,9 +8,9 @@ ENV DEBIAN_FRONTEND='noninteractive'
 # download dependencies
 # retry transient download failures (e.g. 404s from flaky CDN edges)
 RUN echo 'Acquire::Retries "10";' > /etc/apt/apt.conf.d/99retries
-RUN echo 'Acquire::ForceIPv4 "true";' > /etc/apt/apt.conf.d/99force-ipv4
-RUN apt-get update
-RUN apt-get -y --no-install-recommends install \
+# network steps use --security=insecure: default seccomp makes socket() fail with ENOSYS on i386 BuildKit builds (see compile)
+RUN --security=insecure apt-get update
+RUN --security=insecure apt-get -y --no-install-recommends install \
 	# for macemu \
 	git \
 	automake gcc \
@@ -31,17 +32,17 @@ RUN apt-get -y --no-install-recommends install \
 	gettext build-essential git make cmake autoconf automake libtool pkg-config \
 ;
 
-RUN apt-get -y --no-install-recommends install \
+RUN --security=insecure apt-get -y --no-install-recommends install \
 	# fixes: https://github.com/Korkman/macemu-appimage-builder/issues/18 \
 	libthai0 \
 ;
 
-RUN apt-get -y --no-install-recommends install \
+RUN --security=insecure apt-get -y --no-install-recommends install \
 	# required to build bII on arm64
 	libmpfr-dev \
 ;
 
-RUN apt-get -y --no-install-recommends install \
+RUN --security=insecure apt-get -y --no-install-recommends install \
 	# clipboard manipulation tools to clear clipboards on launch \
 	xsel \
 ;
@@ -67,13 +68,13 @@ RUN /build/detect-archdir.sh && echo "ARCHDIR: $(</ARCHDIR)"
 # download xen (libvhd source)
 WORKDIR /usr/local/src/xen
 # python2 for xen
-RUN [ "$SKIP_VHD" = y ] || apt-get -y --no-install-recommends install python2 python2-dev || apt-get -y --no-install-recommends install python python-dev
+RUN --security=insecure [ "$SKIP_VHD" = y ] || apt-get -y --no-install-recommends install python2 python2-dev || apt-get -y --no-install-recommends install python python-dev
 # instant "python-is-python2" (missing in ubuntu:jammy)
 RUN [ "$SKIP_VHD" = y ] || if [ -e /usr/bin/python2 ] && [ ! -e /usr/bin/python ]; then ln -s /usr/bin/python2 /usr/bin/python; fi
 # added for attempting to compile libvhd on Xen arm64:
-RUN [ "$SKIP_VHD" = y ] || apt-get -y --no-install-recommends install libfdt-dev
+RUN --security=insecure [ "$SKIP_VHD" = y ] || apt-get -y --no-install-recommends install libfdt-dev
 # xen 4.12 was the last to ship with blktap2, which contained libvhd
-RUN [ "$SKIP_VHD" = y ] || git clone --depth 1 --branch 'stable-4.12' 'https://xenbits.xen.org/git-http/xen.git' .
+RUN --security=insecure [ "$SKIP_VHD" = y ] || git clone --depth 1 --branch 'stable-4.12' 'https://xenbits.xen.org/git-http/xen.git' .
 # compile libvhd from Xen
 WORKDIR /usr/local/src/xen/tools
 RUN [ "$SKIP_VHD" = y ] || ./configure
@@ -87,7 +88,7 @@ RUN [ "$SKIP_VHD" = y ] || cp /usr/local/src/xen/tools/blktap2/include/*.h /usr/
 
 # download linuxdeploy (AppImage builder)
 WORKDIR /usr/local/bin
-RUN [ "$PACKAGING" != "linuxdeploy" ] || wget https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-${LXDEPLOY_ARCH}.AppImage -O linuxdeploy
+RUN --security=insecure [ "$PACKAGING" != "linuxdeploy" ] || wget https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-${LXDEPLOY_ARCH}.AppImage -O linuxdeploy
 # extract linuxdeploy to use it without FUSE within build process
 RUN [ "$PACKAGING" != "linuxdeploy" ] || ( \
 	chmod a+x ./linuxdeploy && \
@@ -101,8 +102,8 @@ ARG SDL="2"
 WORKDIR /usr/local/src/sdl
 
 # compile SDL2
-RUN [ "$SDL" != 2 ] || git clone --depth 1 --branch release-2.32.10 https://github.com/libsdl-org/SDL .
-RUN [ "$SDL" != 2 ] || apt-get -y --no-install-recommends install libasound2-dev libpulse-dev libaudio-dev libjack-dev \
+RUN --security=insecure [ "$SDL" != 2 ] || git clone --depth 1 --branch release-2.32.10 https://github.com/libsdl-org/SDL .
+RUN --security=insecure [ "$SDL" != 2 ] || apt-get -y --no-install-recommends install libasound2-dev libpulse-dev libaudio-dev libjack-dev \
 	libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev \
 	libxss-dev libgl1-mesa-dev libdbus-1-dev \
 	libudev-dev libgles2-mesa-dev libegl1-mesa-dev libibus-1.0-dev \
@@ -113,9 +114,9 @@ RUN [ "$SDL" != 2 ] || make -j $(nproc)
 RUN [ "$SDL" != 2 ] || make install
 
 # compile SDL3
-RUN [ "$SDL" != 3 ] || git clone --depth 1 --branch release-3.4.22 https://github.com/libsdl-org/SDL .
+RUN --security=insecure [ "$SDL" != 3 ] || git clone --depth 1 --branch release-3.4.22 https://github.com/libsdl-org/SDL .
 # dependency list from official guide
-RUN [ "$SDL" != 3 ] || apt-get -y --no-install-recommends install build-essential git make \
+RUN --security=insecure [ "$SDL" != 3 ] || apt-get -y --no-install-recommends install build-essential git make \
 	pkg-config cmake ninja-build gnome-desktop-testing libasound2-dev libpulse-dev \
 	libaudio-dev libfribidi-dev libjack-dev libsndio-dev libx11-dev libxext-dev \
 	libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev \
@@ -123,13 +124,13 @@ RUN [ "$SDL" != 3 ] || apt-get -y --no-install-recommends install build-essentia
 	libegl1-mesa-dev libdbus-1-dev libibus-1.0-dev libudev-dev libthai-dev libusb-1.0-0-dev \
 	libwayland-dev
 # lower / discard these dependencies for Ubuntu Focal
-RUN [ "$SDL" != 3 ] || (apt info liburing-dev > /dev/null \
+RUN --security=insecure [ "$SDL" != 3 ] || (apt info liburing-dev > /dev/null \
 	&& apt-get -y --no-install-recommends install liburing-dev \
 	|| echo "WARNING: no liburing-dev")
-RUN [ "$SDL" != 3 ] || (apt info libdecor-0-dev > /dev/null \
+RUN --security=insecure [ "$SDL" != 3 ] || (apt info libdecor-0-dev > /dev/null \
 	&& apt-get -y --no-install-recommends install libdecor-0-dev \
 	|| apt-get -y --no-install-recommends install libdecoration0-dev)
-RUN [ "$SDL" != 3 ] || (apt info libpipewire-0.3-dev > /dev/null \
+RUN --security=insecure [ "$SDL" != 3 ] || (apt info libpipewire-0.3-dev > /dev/null \
 	&& apt-get -y --no-install-recommends install libpipewire-0.3-dev \
 	|| apt-get -y --no-install-recommends install libpipewire-0.2-dev)
 # build
@@ -141,9 +142,9 @@ RUN [ "$SDL" != 3 ] || (cmake --install build --prefix /usr/local)
 
 # download appdir-lint.sh & deps
 WORKDIR /usr/local/bin
-RUN wget https://github.com/AppImage/pkg2appimage/raw/master/appdir-lint.sh -O appdir-lint.sh && chmod a+x appdir-lint.sh
-RUN wget https://github.com/AppImage/pkg2appimage/raw/master/excludelist -O excludelist
-RUN apt-get -y --no-install-recommends install desktop-file-utils libfile-mimeinfo-perl
+RUN --security=insecure wget https://github.com/AppImage/pkg2appimage/raw/master/appdir-lint.sh -O appdir-lint.sh && chmod a+x appdir-lint.sh
+RUN --security=insecure wget https://github.com/AppImage/pkg2appimage/raw/master/excludelist -O excludelist
+RUN --security=insecure apt-get -y --no-install-recommends install desktop-file-utils libfile-mimeinfo-perl
 
 RUN mkdir /output
 WORKDIR /usr/local/src
@@ -162,7 +163,7 @@ RUN /build/apply-patches.sh /build
 # download macemu (BasiliskII and SheepShaver source)
 FROM buildenv AS buildenv-src-git
 ARG MACEMU_GIT_ARGS="--depth 1 https://github.com/kanjitalk755/macemu"
-RUN git clone $MACEMU_GIT_ARGS macemu
+RUN --security=insecure git clone $MACEMU_GIT_ARGS macemu
 WORKDIR /usr/local/src/macemu
 COPY build/apply-patches.sh build/*.patch /build/
 RUN /build/apply-patches.sh /build

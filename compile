@@ -116,6 +116,14 @@
 		chown "$SUDO_USER" -R ./compile.log
 	fi
 	
+	# RUN --security=insecure (docker/Dockerfile) is only permitted by a docker-container builder
+	BUILDER="macemu-builder"
+	if ! docker buildx inspect "$BUILDER" > /dev/null 2>&1
+	then
+		docker buildx create --name "$BUILDER" --driver docker-container \
+			--buildkitd-flags '--allow-insecure-entitlement security.insecure' > /dev/null
+	fi
+	
 	if [ "${2:-}" = "debug" ]
 	then
 		TARGET="${3}"
@@ -123,7 +131,10 @@
 		sleep 2
 		
 		build_status=0
-		docker build \
+		docker buildx build \
+			--builder "$BUILDER" \
+			--allow security.insecure \
+			--load \
 			--progress=plain \
 			--platform $DOCKER_PLATFORM \
 			--build-arg DISTRO=$DISTRO \
@@ -168,8 +179,10 @@
 		echo "Building stage $TARGET (packaging: $PACKAGING)"
 		sleep 2
 		
-		# DOCKER_BUILDKIT=1 is required for custom --output
-		DOCKER_BUILDKIT=1 docker build \
+		# RUN --security=insecure needs a builder that allows the entitlement
+		docker buildx build \
+			--builder "$BUILDER" \
+			--allow security.insecure \
 			--platform $DOCKER_PLATFORM \
 			--build-arg DISTRO=$DISTRO \
 			--build-arg SKIP_VHD=$SKIP_VHD \

@@ -124,6 +124,7 @@
 		
 		build_status=0
 		docker build \
+			--network host \
 			--progress=plain \
 			--platform $DOCKER_PLATFORM \
 			--build-arg DISTRO=$DISTRO \
@@ -170,6 +171,7 @@
 		
 		# DOCKER_BUILDKIT=1 is required for custom --output
 		DOCKER_BUILDKIT=1 docker build \
+			--network host \
 			--platform $DOCKER_PLATFORM \
 			--build-arg DISTRO=$DISTRO \
 			--build-arg SKIP_VHD=$SKIP_VHD \

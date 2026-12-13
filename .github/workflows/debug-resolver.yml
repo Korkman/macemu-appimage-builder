@@ -17,27 +17,34 @@ jobs:
       - name: Checkout repo
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
 
-      - name: Set Docker daemon DNS to 1.1.1.1 and allow-all default seccomp
+      - name: Set Docker daemon DNS to 1.1.1.1
         run: |
-          echo '{"defaultAction": "SCMP_ACT_ALLOW"}' | sudo tee /etc/docker/seccomp-allow-all.json >/dev/null
           sudo python3 -c '
           import json, os
           p = "/etc/docker/daemon.json"
           d = json.load(open(p)) if os.path.exists(p) else {}
           d["dns"] = ["1.1.1.1"]
-          d["seccomp-profile"] = "/etc/docker/seccomp-allow-all.json"
           json.dump(d, open(p, "w"), indent=2)
           '
           sudo systemctl restart docker
           docker info --format 'DNS: {{.}}' >/dev/null
           cat /etc/docker/daemon.json
 
+      - name: Create buildx builder allowing insecure entitlement
+        run: |
+          docker buildx create --name insecure-builder --driver docker-container \
+            --buildkitd-flags '--allow-insecure-entitlement security.insecure' --use
+          docker buildx inspect --bootstrap insecure-builder
+
       - name: Resolver test
         run: |
-          docker build \
+          docker buildx build \
+            --builder insecure-builder \
+            --allow security.insecure \
             --progress=plain \
             --platform ${{ matrix.platform }} \
             --build-arg BASE=${{ matrix.base }} \
+            --load \
             -t resolver-test \
             -f docker/debug/resolver.Dockerfile \
             docker/debug

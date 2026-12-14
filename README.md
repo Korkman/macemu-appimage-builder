@@ -148,6 +148,8 @@ Through the use of [multi-stage](https://docs.docker.com/develop/develop-images/
 
 The stage "buildenv" prepares all build dependencies, stages "buildenv-basilisk2" and "buildenv-sheepshaver" compile and package to "/output" inside the image. The stages "basilisk2", "sheepshaver" and "combined" reduce the image to the contents of "/output". The script `compile` passes options so the build process will extract the final image to the host directory ./output.
 
+## AI usage disclosure
+This project started way before AI coding was a thing, so large parts are non-AI content. Recent additions, though, were partially AI coded with human guidance and review.
 
 ## Footnotes
 

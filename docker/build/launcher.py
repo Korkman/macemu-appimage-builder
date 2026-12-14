@@ -49,7 +49,6 @@ CHOICE_LABELS = {
     "all-until-exit": "Give all programs access until SheepShaver exits",
     "all-until-reboot": "Give all programs access until reboot",
     "skip": "Do nothing (will probably exit with error)",
-    "learn-more": "Learn more",
 }
 
 
@@ -128,6 +127,20 @@ def message_box(text):
         scrollbar = ttk.Scrollbar(frame, orient="vertical", command=text_box.yview)
         text_box.configure(yscrollcommand=scrollbar.set)
         scrollbar.grid(row=0, column=1, sticky="ns")
+
+    def copy_selection(_event=None):
+        try:
+            selected = text_box.get("sel.first", "sel.last")
+        except tkinter.TclError:
+            return "break"
+        root.clipboard_clear()
+        root.clipboard_append(selected)
+        return "break"
+
+    # a disabled Text has no copy binding on X11, so Ctrl-C is added here
+    text_box.bind("<Control-c>", copy_selection)
+    text_box.bind("<Control-Insert>", copy_selection)
+    text_box.focus_set()
     button_group(frame, 1, [("OK", root.destroy)])
     root.bind("<Return>", lambda _event: root.destroy())
     root.bind("<Escape>", lambda _event: root.destroy())
@@ -179,10 +192,11 @@ def ask_password(user):
 
 
 def show_centered(root):
+    # Tk's own centering, as used by tk_messageBox. The window stays hidden until it is placed, so it does not flash at the wrong spot.
+    root.withdraw()
     root.update_idletasks()
-    x = max(0, (root.winfo_screenwidth() - root.winfo_reqwidth()) // 2)
-    y = max(0, (root.winfo_screenheight() - root.winfo_reqheight()) // 3)
-    root.geometry(f"+{x}+{y}")
+    root.tk.call("tk::PlaceWindow", str(root))
+    root.deiconify()
 
 
 def button_group(frame, row, buttons):
@@ -195,8 +209,8 @@ def button_group(frame, row, buttons):
         ttk.Button(group, text=label, command=command).pack(side="left", padx=(8, 0))
 
 
-def ask_choice(keys):
-    """Shows the options dialog. Returns (chosen key, remember flag), or None if cancelled."""
+def ask_choice(keys, saved_mode, skip):
+    """Shows the options dialog, preselecting the last choice. Returns (chosen key, do-not-show flag), or None if cancelled."""
     import tkinter
     from tkinter import ttk
 
@@ -208,26 +222,30 @@ def ask_choice(keys):
 
     ttk.Label(frame, text=CHOICE_INTRO, wraplength=DIALOG_WRAP, justify="left").grid(
         row=0, column=0, columnspan=2, sticky="w", pady=(0, 8))
-    selected = tkinter.StringVar(root, value=keys[0])
+    selected = tkinter.StringVar(root, value=saved_mode if saved_mode in keys else keys[0])
     for row, key in enumerate(keys, start=1):
         ttk.Radiobutton(frame, text=CHOICE_LABELS[key], value=key, variable=selected).grid(
             row=row, column=0, columnspan=2, sticky="w", pady=2)
 
-    remember = tkinter.BooleanVar(root, value=False)
+    remember = tkinter.BooleanVar(root, value=skip)
     checkbox_row = len(keys) + 1
-    ttk.Checkbutton(frame, text="Remember this choice", variable=remember).grid(
+    ttk.Checkbutton(frame, text="Do not show this again", variable=remember).grid(
         row=checkbox_row, column=0, columnspan=2, sticky="w", pady=(8, 0))
 
     result = {"value": None}
 
     def accept(_event=None):
-        result["value"] = (selected.get(), remember.get())
+        result["value"] = ("ok", selected.get(), remember.get())
+        root.destroy()
+
+    def learn_more(_event=None):
+        result["value"] = ("learn-more", selected.get(), remember.get())
         root.destroy()
 
     def cancel(_event=None):
         root.destroy()
 
-    button_group(frame, checkbox_row + 1, [("Cancel", cancel), ("OK", accept)])
+    button_group(frame, checkbox_row + 1, [("Learn more", learn_more), ("Cancel", cancel), ("OK", accept)])
     root.bind("<Return>", accept)
     root.bind("<Escape>", cancel)
     root.protocol("WM_DELETE_WINDOW", cancel)
@@ -237,48 +255,45 @@ def ask_choice(keys):
     return result["value"]
 
 
-def remembered_mode_path():
+def saved_choice_path():
     base = os.environ.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config")
     return os.path.join(base, "SheepShaver", "appimage-mmap-mode")
 
 
-def read_remembered(keys):
-    """Returns the saved choice if it is one of keys, else None."""
+def read_saved():
+    """Returns (last mode, do-not-show flag). The mode is None if nothing was saved."""
     try:
-        with open(remembered_mode_path()) as saved:
-            mode = saved.read().strip()
+        with open(saved_choice_path()) as saved:
+            lines = [line.strip() for line in saved.read().splitlines()]
     except OSError:
-        return None
-    return mode if mode in keys else None
+        return None, False
+    mode = lines[0] if lines and lines[0] else None
+    return mode, len(lines) > 1 and lines[1] == "skip"
 
 
-def write_remembered(mode):
-    """Saves mode, or clears the saved choice when mode is None."""
-    path = remembered_mode_path()
+def write_saved(mode, skip):
+    """Saves the last choice made and whether the dialog is skipped next time."""
+    path = saved_choice_path()
     try:
-        if mode is None:
-            try:
-                os.remove(path)
-            except FileNotFoundError:
-                pass
-            return
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w") as saved:
-            saved.write(mode + "\n")
+            saved.write(mode + "\n" + ("skip\n" if skip else ""))
     except OSError as exc:
         print(f"Could not save the mmap choice to {path}: {exc}", file=sys.stderr)
 
 
-def ask_user_choice(ctx, keys):
-    """Runs the dialog until a real choice is made. Returns (mode, remember flag), or None if cancelled."""
+def ask_user_choice(ctx, keys, saved_mode, skip):
+    """Runs the dialog until OK is pressed. Returns (mode, do-not-show flag), or None if cancelled."""
     while True:
-        picked = ask_choice(keys + ["learn-more"])
+        picked = ask_choice(keys, saved_mode, skip)
         if picked is None:
             return None
-        key, remember = picked
-        if key != "learn-more":
+        action, key, remember = picked
+        if action == "ok":
             return key, remember
+        # Learn more closes the dialog, so the current selection is kept for the reopened dialog
         message_box(learn_more_text(ctx))
+        saved_mode, skip = key, remember
 
 
 def root_script(choice, ctx, started, capsh_argv):
@@ -325,7 +340,22 @@ def wait_for_start(proc, started):
 
 
 class AuthFailed(Exception):
-    """The administrator permission or password was refused. The user is shown the choice dialog again."""
+    """The administrator permission or password was refused or cancelled. The choice dialog opens again."""
+
+
+def polkit_agent_running():
+    """True if a polkit authentication agent (not the polkitd daemon) is running for any user."""
+    for comm_path in glob.glob("/proc/[0-9]*/comm"):
+        try:
+            with open(comm_path) as f:
+                name = f.read().strip()
+        except OSError:
+            continue
+        if name == "polkitd":
+            continue
+        if "polkit" in name or "policykit" in name:
+            return True
+    return False
 
 
 def start_as_root(root_argv, started, user):
@@ -338,13 +368,17 @@ def start_as_root(root_argv, started, user):
         return None, "The root step did not finish, so SheepShaver was not started."
     elevator = os.environ.get("MACEMU_SU_ELEVATOR", "auto")
     if elevator != "sudo" and shutil.which("pkexec"):
+        agent_running = polkit_agent_running()
         proc = subprocess.Popen(["pkexec"] + root_argv, env=host_env())
         if wait_for_start(proc, started):
             return proc, ""
         if proc.returncode == PKEXEC_DISMISSED:
-            return None, ""
+            raise AuthFailed("")
         if proc.returncode != PKEXEC_NOT_AUTHORIZED:
             return None, "The administrator step did not finish, so SheepShaver was not started."
+        # with an agent running, 127 means the dialog was aborted; without one, pkexec cannot prompt and sudo is tried
+        if agent_running:
+            raise AuthFailed("")
         if elevator == "pkexec":
             raise AuthFailed("The administrator permission was not granted.")
     elif elevator == "pkexec":
@@ -357,7 +391,7 @@ def start_as_root(root_argv, started, user):
     for _attempt in range(PASSWORD_ATTEMPTS):
         password = ask_password(user)
         if password is None:
-            return None, ""
+            raise AuthFailed("")
         # validate the password first, so sudo's error text is captured without also capturing SheepShaver's output
         check = subprocess.run(
             ["sudo", "-S", "-v", "-p", ""],
@@ -514,16 +548,18 @@ def main(argv):
         if not ctx.need_sysctl and not ctx.need_selinux:
             return run_user(exe_cmd, opts.workdir)
         keys = [key for key in MODES if key != "only-app" or (ctx.need_sysctl and ctx.capsh)]
+        saved_mode, saved_skip = read_saved()
         choice = opts.mmap_mode if opts.mmap_mode in MODES else None
-        if choice is None and opts.mmap_mode == "auto":
-            choice = read_remembered(keys)
+        if choice is None and opts.mmap_mode == "auto" and saved_skip and saved_mode in keys:
+            choice = saved_mode
         while True:
             if choice is None:
-                picked = ask_user_choice(ctx, keys)
+                picked = ask_user_choice(ctx, keys, saved_mode, saved_skip)
                 if picked is None:
                     return 1
-                choice, remember = picked
-                write_remembered(choice if remember else None)
+                choice, skip = picked
+                write_saved(choice, skip)
+                saved_mode, saved_skip = choice, skip
             if choice == "only-app" and not ctx.need_sysctl:
                 return fail("Access once is only needed when vm.mmap_min_addr is not 0. Choose another option.")
             if choice == "only-app" and ctx.capsh is None:
@@ -533,8 +569,9 @@ def main(argv):
             try:
                 return run_elevated(choice, ctx)
             except AuthFailed as exc:
-                # a refused password or permission shows the error, then the dialog opens again
-                message_box(str(exc))
+                # a refused or cancelled password or permission reopens the dialog; the error is shown if there is one
+                if str(exc):
+                    message_box(str(exc))
                 choice = None
     except Interrupted as exc:
         return 128 + exc.signum

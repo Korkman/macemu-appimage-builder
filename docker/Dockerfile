@@ -15,6 +15,8 @@ RUN --security=insecure apt-get -y --no-install-recommends install \
 	git \
 	automake gcc \
 	libgtk2.0-dev \
+	# gdk-pixbuf-query-loaders for bundle-gtk2.sh \
+	libgdk-pixbuf2.0-bin \
 	libvdeplug-dev \
 	uuid-dev \
 	# for xen \
@@ -319,6 +321,11 @@ COPY build/SheepShaver.desktop.in    AppDir/SheepShaver.desktop.in
 COPY build/SheepShaverGUI.desktop.in AppDir/SheepShaverGUI.desktop.in
 
 RUN APPDIR=./AppDir /build/bundle-gtk2.sh
+# python3 + tkinter for the mmap launcher (x86 only; SKIP_NATMEM=n removes the hook)
+RUN --security=insecure [ "$SKIP_NATMEM" = n ] || apt-get -y --no-install-recommends install python3 python3-tk tk
+COPY build/bundle-python-tk.sh /build/bundle-python-tk.sh
+RUN [ "$SKIP_NATMEM" = n ] || APPDIR=./AppDir /build/bundle-python-tk.sh
+COPY build/launcher.py AppDir/usr/share/macemu/launcher.py
 COPY build/apprun-hook-help.sh AppDir/apprun-hooks/05-apprun-hook-help.sh
 COPY build/apprun-hook-install.sh AppDir/apprun-hooks/10-apprun-hook-install.sh
 COPY build/apprun-hook-mmap.sh AppDir/apprun-hooks/20-apprun-hook-mmap.sh

@@ -43,9 +43,12 @@ gdk_pixbuf_cache_file_bundle="$APPDIR/usr/${gdk_pixbuf_libdir_bundle}/loaders.ca
 
 mkdir -p "$APPDIR/usr/${gdk_pixbuf_libdir_bundle}"
 cp -a "$gdk_pixbuf_moduledir" "$APPDIR/usr/${gdk_pixbuf_libdir_bundle}"
-cp -a "$gdk_pixbuf_cache_file" "$APPDIR/usr/${gdk_pixbuf_libdir_bundle}"
-#sed -i -e "s|${gdk_pixbuf_moduledir}/|LOADERSDIR/|g" "$gdk_pixbuf_cache_file_bundle"
-sed -i -e "s|${gdk_pixbuf_moduledir}/||g" "$gdk_pixbuf_cache_file_bundle"
+# the svg loader links against the host libcairo-gobject, which needs a newer glib than the bundled one
+# (undefined symbol g_memdup2) and spams warnings, breaking theme icons. Drop it and regenerate the cache.
+gdk_pixbuf_loaders_bundle="$APPDIR/usr/${gdk_pixbuf_libdir_bundle}/loaders"
+rm -f "$gdk_pixbuf_loaders_bundle/libpixbufloader_svg.so"
+GDK_PIXBUF_MODULEDIR="$gdk_pixbuf_loaders_bundle" gdk-pixbuf-query-loaders > "$gdk_pixbuf_cache_file_bundle"
+sed -i -e "s|${gdk_pixbuf_loaders_bundle}/||g" "$gdk_pixbuf_cache_file_bundle"
 
 printf '%s\n' "" "==================" "gdk-pixbuf cache:"
 cat "$gdk_pixbuf_cache_file_bundle"

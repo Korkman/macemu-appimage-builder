@@ -77,15 +77,27 @@
 	cd "$APPIMAGE_DIR"
 	
 	# NOTE: added --sdlrender software as a more conservative default (fixes crashes on Fedora 36)
+	_rc=0
 	if [ "${MACEMU_PAUSE_AFTER_RUN:-0}" = "1" ]
 	then
-		"${EXEC}" --sdlrender software "$@"
+		"${EXEC}" --sdlrender software "$@" || _rc=$?
 		echo "Press enter to continue ..."; read -r enter
+	elif [ "${MACEMU_MMAP_PROMPT:-0}" = "1" ]
+	then
+		# the mmap hook found low memory blocked. The launcher asks how to allow it (one dialog), applies
+		# the choice with one root prompt, and runs SheepShaver with inherited stdio.
+		# The environment goes through a file because sudo-rs has no -E and env_reset strips LD_LIBRARY_PATH,
+		# audio/display sockets, etc. host tool: must not load the bundled libs from LD_LIBRARY_PATH
+		_envfile=$(LD_LIBRARY_PATH= mktemp)
+		export -p > "$_envfile"
+		PYTHONHOME="$HERE/usr" PYTHONPATH= PYTHONNOUSERSITE=1 "$HERE/usr/bin/python3" -s "$HERE/usr/share/macemu/launcher.py" \
+			--appdir "$HERE" --env-file "$_envfile" --workdir "$APPIMAGE_DIR" --mmap-mode="${MACEMU_MMAP_MODE:-auto}" -- \
+			"$HERE/usr/bin/${EXEC}" --sdlrender software "$@" || _rc=$?
 	else
-		#exec "${EXEC}" --sdlrender software "$@"   
-		"${EXEC}" --sdlrender software "$@"
-		# need to stay in control to clear (kill) xsel at the end
-		"$HERE/usr/bin/xsel" --clear
+		"${EXEC}" --sdlrender software "$@" || _rc=$?
 	fi
+	# need to stay in control to clear (kill) xsel at the end; this must run on every path
+	"$HERE/usr/bin/xsel" --clear || true
+	exit $_rc
 	
 }

@@ -1,0 +1,491 @@
+#!/usr/bin/env python3
+# Asks how SheepShaver may use low memory addresses, applies the choice with one administrator prompt,
+# then starts SheepShaver with its stdout and stderr passed through. Bundled in the AppImage, run by AppRun.sh.
+# --mmap-mode applies one choice without the dialog; --su-elevator (or MACEMU_SU_ELEVATOR) selects sudo or pkexec.
+# Unset means automatic.
+
+import argparse
+import glob
+import os
+import pwd
+import shlex
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+from types import SimpleNamespace
+
+MMAP_SYSCTL = "/proc/sys/vm/mmap_min_addr"
+SELINUX_BOOL = "mmap_low_allowed"
+CAP_SYS_RAWIO_BIT = 17
+ADMIN_PATH = "/usr/sbin:/sbin"
+PKEXEC_NOT_AUTHORIZED = 127
+PKEXEC_DISMISSED = 126
+PASSWORD_ATTEMPTS = 3
+SHUTDOWN_TIMEOUT = 10
+
+# runs SheepShaver under capsh as the invoking user with CAP_SYS_RAWIO as ambient capability.
+# The environment is restored from the file written by AppRun.sh, because sudo and pkexec strip it.
+INNER = (
+    '. "$1"; rm -f "$1"; cd "$2" || exit 1; shift 2; unset GTK_MODULES; exec "$@"'
+)
+
+CHOICE_INTRO = (
+    "SheepShaver requires low memory address access, which is currently blocked. Your options:"
+)
+
+# text wrap width in pixels for the launcher's dialogs
+DIALOG_WRAP = 640
+# longer text in message_box scrolls past this many lines
+MAX_TEXT_LINES = 20
+
+# "only-app" runs SheepShaver under capsh; the other modes change system settings.
+MODES = ["only-app", "all-until-exit", "all-until-reboot", "skip"]
+
+CHOICE_LABELS = {
+    "only-app": "Give SheepShaver access once",
+    "all-until-exit": "Give all programs access until SheepShaver exits",
+    "all-until-reboot": "Give all programs access until reboot",
+    "skip": "Do nothing (will probably exit with error)",
+    "learn-more": "Learn more",
+}
+
+
+def learn_more_text(ctx):
+    """Security warning and the commands each choice runs. Mirrors root_script."""
+    selinux_on = f"    sudo {ctx.setsebool} {SELINUX_BOOL} on"
+    selinux_off = f"    sudo {ctx.setsebool} {SELINUX_BOOL} off"
+    sysctl_on = f"    sudo sh -c 'echo 0 > {MMAP_SYSCTL}'"
+    sysctl_off = f"    sudo sh -c 'echo {ctx.sysctl_value} > {MMAP_SYSCTL}'"
+    lines = [
+        "Why root is needed:",
+        "These settings allow programs to place data at low memory addresses, which is normally blocked to increase security."
+        " A bug in the kernel could then allow a malicious program to gain elevated privileges.",
+        "",
+    ]
+    if ctx.need_sysctl:
+        lines += [
+            "Option 'Give SheepShaver access once':",
+            "Trust only SheepShaver, but give it more power than strictly necessary.",
+            "Runs it through 'capsh' with the 'cap_sys_rawio' capability.",
+            ""
+        ]
+        if ctx.need_selinux:
+            lines += [
+                "A SELinux policy also blocks access. So it is enabled system-wide on start:",
+                selinux_on,
+                "and changed back on exit:",
+                selinux_off,
+                "",
+            ]
+    lines += [
+        "Option 'Give all programs access until SheepShaver exits':",
+        "Trust all your programs with low memory address access for a limited time.",
+        "Runs these commands on start:"
+    ]
+    lines += [line for line, needed in ((sysctl_on, ctx.need_sysctl), (selinux_on, ctx.need_selinux)) if needed]
+    lines.append("and these on exit of SheepShaver:")
+    lines += [line for line, needed in ((sysctl_off, ctx.need_sysctl), (selinux_off, ctx.need_selinux)) if needed]
+    lines += [
+        "", "Option 'Give all programs access until reboot':",
+        "Same as above, but nothing is undone on exit."
+        " Settings return to normal at the next reboot."
+    ]
+    return "\n".join(lines)
+
+
+def setup_tcl(appdir):
+    for variable, pattern in (("TCL_LIBRARY", "tcl8*"), ("TK_LIBRARY", "tk8*")):
+        found = sorted(glob.glob(os.path.join(appdir, "usr", "share", "tcltk", pattern)))
+        if found:
+            os.environ[variable] = found[-1]
+
+
+def message_box(text):
+    """Wide OK-only message window, so long text is not squeezed into the native Tk box."""
+    import tkinter
+    from tkinter import ttk
+
+    root = tkinter.Tk()
+    root.title("SheepShaver")
+    root.resizable(False, False)
+    frame = ttk.Frame(root, padding=16)
+    frame.grid(sticky="nsew")
+
+    style = ttk.Style(root)
+    background = style.lookup("TFrame", "background") or root.cget("background")
+    foreground = style.lookup("TLabel", "foreground") or "black"
+    text_box = tkinter.Text(frame, wrap="word", width=80, height=1, borderwidth=0, highlightthickness=0,
+                            background=background, foreground=foreground, font="TkDefaultFont", cursor="xterm")
+    text_box.insert("1.0", text)
+    root.update_idletasks()
+    lines = int(text_box.count("1.0", "end", "displaylines")[0])
+    text_box.configure(height=min(lines, MAX_TEXT_LINES), state="disabled")
+    text_box.grid(row=0, column=0, sticky="w")
+    if lines > MAX_TEXT_LINES:
+        scrollbar = ttk.Scrollbar(frame, orient="vertical", command=text_box.yview)
+        text_box.configure(yscrollcommand=scrollbar.set)
+        scrollbar.grid(row=0, column=1, sticky="ns")
+    button_group(frame, 1, [("OK", root.destroy)])
+    root.bind("<Return>", lambda _event: root.destroy())
+    root.bind("<Escape>", lambda _event: root.destroy())
+    root.protocol("WM_DELETE_WINDOW", root.destroy)
+
+    show_centered(root)
+    root.mainloop()
+
+
+def fail(message):
+    message_box(message)
+    return 1
+
+
+def ask_password(user):
+    """Password dialog with ttk widgets. Returns the password, or None if cancelled."""
+    import tkinter
+    from tkinter import ttk
+
+    root = tkinter.Tk()
+    root.title("SheepShaver")
+    root.resizable(False, False)
+    frame = ttk.Frame(root, padding=16)
+    frame.grid(sticky="nsew")
+
+    ttk.Label(frame, text=f"Enter the sudo password for {user} to continue.",
+              wraplength=DIALOG_WRAP, justify="left").grid(row=0, column=0, columnspan=2, sticky="w")
+    entry = ttk.Entry(frame, show="*", width=36)
+    entry.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(12, 12))
+
+    result = {"value": None}
+
+    def accept(_event=None):
+        result["value"] = entry.get()
+        root.destroy()
+
+    def cancel(_event=None):
+        root.destroy()
+
+    button_group(frame, 2, [("Cancel", cancel), ("OK", accept)])
+    root.bind("<Return>", accept)
+    root.bind("<Escape>", cancel)
+    root.protocol("WM_DELETE_WINDOW", cancel)
+
+    entry.focus_set()
+    show_centered(root)
+    root.mainloop()
+    return result["value"]
+
+
+def show_centered(root):
+    root.update_idletasks()
+    x = max(0, (root.winfo_screenwidth() - root.winfo_reqwidth()) // 2)
+    y = max(0, (root.winfo_screenheight() - root.winfo_reqheight()) // 3)
+    root.geometry(f"+{x}+{y}")
+
+
+def button_group(frame, row, buttons):
+    """Right-aligned row of buttons, given as (label, command) pairs in display order."""
+    from tkinter import ttk
+
+    group = ttk.Frame(frame)
+    group.grid(row=row, column=0, columnspan=2, sticky="e", pady=(12, 0))
+    for label, command in buttons:
+        ttk.Button(group, text=label, command=command).pack(side="left", padx=(8, 0))
+
+
+def ask_choice(keys):
+    """Shows the options dialog. Returns the chosen key, or None if cancelled."""
+    import tkinter
+    from tkinter import ttk
+
+    root = tkinter.Tk()
+    root.title("SheepShaver")
+    root.resizable(False, False)
+    frame = ttk.Frame(root, padding=16)
+    frame.grid(sticky="nsew")
+
+    ttk.Label(frame, text=CHOICE_INTRO, wraplength=DIALOG_WRAP, justify="left").grid(
+        row=0, column=0, columnspan=2, sticky="w", pady=(0, 8))
+    selected = tkinter.StringVar(root, value=keys[0])
+    for row, key in enumerate(keys, start=1):
+        ttk.Radiobutton(frame, text=CHOICE_LABELS[key], value=key, variable=selected).grid(
+            row=row, column=0, columnspan=2, sticky="w", pady=2)
+
+    result = {"value": None}
+
+    def accept(_event=None):
+        result["value"] = selected.get()
+        root.destroy()
+
+    def cancel(_event=None):
+        root.destroy()
+
+    buttons = len(keys) + 1
+    button_group(frame, buttons, [("Cancel", cancel), ("OK", accept)])
+    root.bind("<Return>", accept)
+    root.bind("<Escape>", cancel)
+    root.protocol("WM_DELETE_WINDOW", cancel)
+
+    show_centered(root)
+    root.mainloop()
+    return result["value"]
+
+
+def root_script(choice, ctx, started, capsh_argv):
+    """Shell script run as root. Creates the started sentinel once the settings are applied.
+    Restores the settings on exit, also when signalled, except for until-reboot."""
+    sysctl_changed = ctx.need_sysctl and choice != "only-app"
+    setup = []
+    restore = []
+    if ctx.need_selinux:
+        setup.append(f"{ctx.setsebool} {SELINUX_BOOL} on")
+        restore.append(f"{ctx.setsebool} {SELINUX_BOOL} off")
+    if sysctl_changed:
+        setup.append(f"echo 0 > {MMAP_SYSCTL}")
+        restore.append(f"echo {ctx.sysctl_value} > {MMAP_SYSCTL}")
+    if choice == "all-until-reboot":
+        restore = []
+
+    lines = []
+    if restore:
+        lines.append("restore() {")
+        lines.append("    ok=0")
+        lines += [f"    {cmd} || ok=1" for cmd in restore]
+        lines += ['    [ "$ok" = 0 ] || echo "warning: could not restore the low memory settings" >&2', "}"]
+        lines.append("trap restore EXIT")
+    # signals end the script, so the EXIT trap above runs and restores the settings
+    lines += ["trap 'exit 130' INT", "trap 'exit 143' TERM", "trap 'exit 129' HUP"]
+    lines += ["set -e"] + setup + [": > " + shlex.quote(started)]
+    if choice == "only-app":
+        lines += ["rc=0", shlex.join(capsh_argv) + " || rc=$?", 'exit "$rc"']
+    else:
+        # the launcher removes the sentinel when SheepShaver exits; stop waiting if the launcher is gone
+        lines.append(f"while [ -e {shlex.quote(started)} ] && kill -0 {ctx.launcher_pid} 2>/dev/null; "
+                     "do sleep 1; done")
+    return "\n".join(lines)
+
+
+def wait_for_start(proc, started):
+    """Waits for the root script to create the started sentinel. Returns False if the elevator exits first."""
+    while not os.path.exists(started):
+        if proc.poll() is not None:
+            return os.path.exists(started)
+        time.sleep(0.1)
+    return True
+
+
+def start_as_root(root_argv, started, user):
+    """Starts the root script and returns (proc, error). proc is None if cancelled or if nothing started."""
+    if os.geteuid() == 0:
+        # already root, so no elevator or password is needed
+        proc = subprocess.Popen(root_argv, env=host_env())
+        if wait_for_start(proc, started):
+            return proc, ""
+        return None, "The root step did not finish, so SheepShaver was not started."
+    elevator = os.environ.get("MACEMU_SU_ELEVATOR", "auto")
+    if elevator != "sudo" and shutil.which("pkexec"):
+        proc = subprocess.Popen(["pkexec"] + root_argv, env=host_env())
+        if wait_for_start(proc, started):
+            return proc, ""
+        if proc.returncode == PKEXEC_DISMISSED:
+            return None, ""
+        if proc.returncode != PKEXEC_NOT_AUTHORIZED:
+            return None, "The administrator step did not finish, so SheepShaver was not started."
+        if elevator == "pkexec":
+            return None, "The administrator permission was not granted."
+    elif elevator == "pkexec":
+        return None, "pkexec is not installed."
+
+    if shutil.which("sudo") is None:
+        return None, "No administrator tool (pkexec or sudo) is installed."
+
+    last_error = ""
+    for _attempt in range(PASSWORD_ATTEMPTS):
+        password = ask_password(user)
+        if password is None:
+            return None, ""
+        # validate the password first, so sudo's error text is captured without also capturing SheepShaver's output
+        check = subprocess.run(
+            ["sudo", "-S", "-v", "-p", ""],
+            input=password + "\n",
+            text=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            env=host_env(),
+        )
+        if check.returncode == 0:
+            proc = subprocess.Popen(["sudo", "-n"] + root_argv, env=host_env())
+            if wait_for_start(proc, started):
+                return proc, ""
+            return None, "The administrator step did not finish, so SheepShaver was not started."
+        last_error = check.stderr.strip()
+    return None, last_error or "The password was not accepted."
+
+
+class Interrupted(Exception):
+    """Raised in the launcher when it receives SIGINT, SIGTERM or SIGHUP."""
+
+    def __init__(self, signum):
+        super().__init__(signum)
+        self.signum = signum
+
+
+def on_signal(signum, _frame):
+    raise Interrupted(signum)
+
+
+def install_signal_handlers():
+    for signum in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        signal.signal(signum, on_signal)
+
+
+def run_user(exe_cmd, workdir):
+    """Runs SheepShaver as the invoking user after a root step that does not start it.
+    A signal to the launcher is passed on to SheepShaver."""
+    env = dict(os.environ)
+    for name in ("PYTHONHOME", "PYTHONPATH", "PYTHONNOUSERSITE", "GTK_MODULES"):
+        env.pop(name, None)
+    proc = subprocess.Popen(exe_cmd, cwd=workdir, env=env)
+    try:
+        return proc.wait()
+    except Interrupted as exc:
+        proc.send_signal(exc.signum)
+        try:
+            proc.wait(timeout=SHUTDOWN_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+        raise
+
+
+def admin_tool(name):
+    return shutil.which(name) or shutil.which(name, path=ADMIN_PATH)
+
+
+def rawio_granted():
+    with open("/proc/self/status") as status:
+        for line in status:
+            if line.startswith("CapEff:"):
+                return ((int(line.split()[1], 16) >> CAP_SYS_RAWIO_BIT) & 1) == 1
+    return False
+
+
+def host_env():
+    """Environment for host tools. Without the bundled library path, host tools load host libraries."""
+    env = dict(os.environ)
+    for name in ("LD_LIBRARY_PATH", "PYTHONHOME", "PYTHONPATH", "PYTHONNOUSERSITE"):
+        env.pop(name, None)
+    return env
+
+
+def selinux_blocked(getsebool):
+    proc = subprocess.run([getsebool, SELINUX_BOOL], capture_output=True, text=True, env=host_env())
+    return proc.returncode == 0 and proc.stdout.split()[-1:] == ["off"]
+
+
+def wait_for_root(proc):
+    """Waits for the root step that runs SheepShaver under capsh. It runs as root, so a signal to the
+    launcher cannot be passed on. A terminal Ctrl-C reaches it directly. The launcher returns only
+    after the root step has restored the settings."""
+    while True:
+        try:
+            return proc.wait()
+        except Interrupted:
+            continue
+
+
+def run_elevated(choice, ctx):
+    """Applies the chosen access with one administrator prompt and runs SheepShaver. Returns its exit status."""
+    tmpdir = tempfile.mkdtemp(prefix="sheepshaver-")
+    started = os.path.join(tmpdir, "started")
+    proc = None
+    try:
+        capsh_argv = None
+        if choice == "only-app":
+            capsh_argv = [
+                ctx.capsh, "--keep=1", f"--user={ctx.user}", "--inh=cap_sys_rawio", "--addamb=cap_sys_rawio",
+                "--", "-c", INNER, "sh", ctx.env_file, ctx.workdir,
+            ] + ctx.exe_cmd
+        script = root_script(choice, ctx, started, capsh_argv)
+        proc, error = start_as_root(["sh", "-c", script], started, ctx.user)
+        if proc is None:
+            return fail(error) if error else 1
+        if choice == "only-app":
+            # the root script runs SheepShaver under capsh and restores the settings when it exits
+            return wait_for_root(proc)
+        return run_user(ctx.exe_cmd, ctx.workdir)
+    finally:
+        # removing the sentinel lets the root script restore the settings; wait until it has done so
+        try:
+            os.remove(started)
+        except FileNotFoundError:
+            pass
+        if proc is not None:
+            proc.wait()
+        shutil.rmtree(tmpdir, ignore_errors=True)
+
+
+def main(argv):
+    if "--" not in argv:
+        print("usage: launcher.py --appdir DIR --env-file FILE --workdir DIR -- EXE [ARGS...]", file=sys.stderr)
+        return 2
+    split = argv.index("--")
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--appdir", required=True)
+    parser.add_argument("--env-file", required=True)
+    parser.add_argument("--workdir", required=True)
+    parser.add_argument("--mmap-mode", default="auto", choices=["auto"] + MODES)
+    opts = parser.parse_args(argv[:split])
+    exe_cmd = argv[split + 1:]
+
+    setup_tcl(opts.appdir)
+    getsebool = admin_tool("getsebool")
+    setsebool = admin_tool("setsebool")
+    with open(MMAP_SYSCTL) as sysctl:
+        sysctl_value = sysctl.read().strip()
+    ctx = SimpleNamespace(
+        user=pwd.getpwuid(os.getuid()).pw_name,
+        workdir=opts.workdir,
+        env_file=opts.env_file,
+        exe_cmd=exe_cmd,
+        launcher_pid=os.getpid(),
+        sysctl_value=sysctl_value,
+        setsebool=setsebool,
+        capsh=admin_tool("capsh"),
+    )
+    ctx.need_sysctl = ctx.sysctl_value != "0" and not rawio_granted()
+    ctx.need_selinux = bool(getsebool and setsebool) and selinux_blocked(getsebool)
+    install_signal_handlers()
+    try:
+        if not ctx.need_sysctl and not ctx.need_selinux:
+            return run_user(exe_cmd, opts.workdir)
+        choice = opts.mmap_mode
+        if choice == "auto":
+            keys = [key for key in MODES if key != "only-app" or (ctx.need_sysctl and ctx.capsh)] + ["learn-more"]
+            while True:
+                choice = ask_choice(keys)
+                if choice is None:
+                    return 1
+                if choice != "learn-more":
+                    break
+                message_box(learn_more_text(ctx))
+        if choice == "only-app" and not ctx.need_sysctl:
+            return fail("Access once is only needed when vm.mmap_min_addr is not 0. Choose another option.")
+        if choice == "only-app" and ctx.capsh is None:
+            return fail("capsh is not installed. Install libcap2-bin to start SheepShaver.")
+        if choice == "skip":
+            return run_user(exe_cmd, opts.workdir)
+        return run_elevated(choice, ctx)
+    except Interrupted as exc:
+        return 128 + exc.signum
+    finally:
+        try:
+            os.remove(opts.env_file)
+        except FileNotFoundError:
+            pass
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

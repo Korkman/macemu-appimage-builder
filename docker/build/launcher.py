@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Asks how SheepShaver may use low memory addresses, applies the choice with one administrator prompt,
 # then starts SheepShaver with its stdout and stderr passed through. Bundled in the AppImage, run by AppRun.sh.
-# --mmap-mode applies one choice without the dialog; --su-elevator (or MACEMU_SU_ELEVATOR) selects sudo or pkexec.
+# --mmap-mode applies one choice without the dialog ("ask" always shows it); --su-elevator (or MACEMU_SU_ELEVATOR) selects sudo or pkexec.
 # Unset means automatic.
 
 import argparse
@@ -196,7 +196,7 @@ def button_group(frame, row, buttons):
 
 
 def ask_choice(keys):
-    """Shows the options dialog. Returns the chosen key, or None if cancelled."""
+    """Shows the options dialog. Returns (chosen key, remember flag), or None if cancelled."""
     import tkinter
     from tkinter import ttk
 
@@ -213,17 +213,21 @@ def ask_choice(keys):
         ttk.Radiobutton(frame, text=CHOICE_LABELS[key], value=key, variable=selected).grid(
             row=row, column=0, columnspan=2, sticky="w", pady=2)
 
+    remember = tkinter.BooleanVar(root, value=False)
+    checkbox_row = len(keys) + 1
+    ttk.Checkbutton(frame, text="Remember this choice", variable=remember).grid(
+        row=checkbox_row, column=0, columnspan=2, sticky="w", pady=(8, 0))
+
     result = {"value": None}
 
     def accept(_event=None):
-        result["value"] = selected.get()
+        result["value"] = (selected.get(), remember.get())
         root.destroy()
 
     def cancel(_event=None):
         root.destroy()
 
-    buttons = len(keys) + 1
-    button_group(frame, buttons, [("Cancel", cancel), ("OK", accept)])
+    button_group(frame, checkbox_row + 1, [("Cancel", cancel), ("OK", accept)])
     root.bind("<Return>", accept)
     root.bind("<Escape>", cancel)
     root.protocol("WM_DELETE_WINDOW", cancel)
@@ -231,6 +235,50 @@ def ask_choice(keys):
     show_centered(root)
     root.mainloop()
     return result["value"]
+
+
+def remembered_mode_path():
+    base = os.environ.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config")
+    return os.path.join(base, "SheepShaver", "appimage-mmap-mode")
+
+
+def read_remembered(keys):
+    """Returns the saved choice if it is one of keys, else None."""
+    try:
+        with open(remembered_mode_path()) as saved:
+            mode = saved.read().strip()
+    except OSError:
+        return None
+    return mode if mode in keys else None
+
+
+def write_remembered(mode):
+    """Saves mode, or clears the saved choice when mode is None."""
+    path = remembered_mode_path()
+    try:
+        if mode is None:
+            try:
+                os.remove(path)
+            except FileNotFoundError:
+                pass
+            return
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as saved:
+            saved.write(mode + "\n")
+    except OSError as exc:
+        print(f"Could not save the mmap choice to {path}: {exc}", file=sys.stderr)
+
+
+def ask_user_choice(ctx, keys):
+    """Runs the dialog until a real choice is made. Returns (mode, remember flag), or None if cancelled."""
+    while True:
+        picked = ask_choice(keys + ["learn-more"])
+        if picked is None:
+            return None
+        key, remember = picked
+        if key != "learn-more":
+            return key, remember
+        message_box(learn_more_text(ctx))
 
 
 def root_script(choice, ctx, started, capsh_argv):
@@ -276,6 +324,10 @@ def wait_for_start(proc, started):
     return True
 
 
+class AuthFailed(Exception):
+    """The administrator permission or password was refused. The user is shown the choice dialog again."""
+
+
 def start_as_root(root_argv, started, user):
     """Starts the root script and returns (proc, error). proc is None if cancelled or if nothing started."""
     if os.geteuid() == 0:
@@ -294,7 +346,7 @@ def start_as_root(root_argv, started, user):
         if proc.returncode != PKEXEC_NOT_AUTHORIZED:
             return None, "The administrator step did not finish, so SheepShaver was not started."
         if elevator == "pkexec":
-            return None, "The administrator permission was not granted."
+            raise AuthFailed("The administrator permission was not granted.")
     elif elevator == "pkexec":
         return None, "pkexec is not installed."
 
@@ -321,7 +373,7 @@ def start_as_root(root_argv, started, user):
                 return proc, ""
             return None, "The administrator step did not finish, so SheepShaver was not started."
         last_error = check.stderr.strip()
-    return None, last_error or "The password was not accepted."
+    raise AuthFailed(last_error or "The password was not accepted.")
 
 
 class Interrupted(Exception):
@@ -436,7 +488,7 @@ def main(argv):
     parser.add_argument("--appdir", required=True)
     parser.add_argument("--env-file", required=True)
     parser.add_argument("--workdir", required=True)
-    parser.add_argument("--mmap-mode", default="auto", choices=["auto"] + MODES)
+    parser.add_argument("--mmap-mode", default="auto", choices=["auto", "ask"] + MODES)
     opts = parser.parse_args(argv[:split])
     exe_cmd = argv[split + 1:]
 
@@ -461,23 +513,29 @@ def main(argv):
     try:
         if not ctx.need_sysctl and not ctx.need_selinux:
             return run_user(exe_cmd, opts.workdir)
-        choice = opts.mmap_mode
-        if choice == "auto":
-            keys = [key for key in MODES if key != "only-app" or (ctx.need_sysctl and ctx.capsh)] + ["learn-more"]
-            while True:
-                choice = ask_choice(keys)
-                if choice is None:
+        keys = [key for key in MODES if key != "only-app" or (ctx.need_sysctl and ctx.capsh)]
+        choice = opts.mmap_mode if opts.mmap_mode in MODES else None
+        if choice is None and opts.mmap_mode == "auto":
+            choice = read_remembered(keys)
+        while True:
+            if choice is None:
+                picked = ask_user_choice(ctx, keys)
+                if picked is None:
                     return 1
-                if choice != "learn-more":
-                    break
-                message_box(learn_more_text(ctx))
-        if choice == "only-app" and not ctx.need_sysctl:
-            return fail("Access once is only needed when vm.mmap_min_addr is not 0. Choose another option.")
-        if choice == "only-app" and ctx.capsh is None:
-            return fail("capsh is not installed. Install libcap2-bin to start SheepShaver.")
-        if choice == "skip":
-            return run_user(exe_cmd, opts.workdir)
-        return run_elevated(choice, ctx)
+                choice, remember = picked
+                write_remembered(choice if remember else None)
+            if choice == "only-app" and not ctx.need_sysctl:
+                return fail("Access once is only needed when vm.mmap_min_addr is not 0. Choose another option.")
+            if choice == "only-app" and ctx.capsh is None:
+                return fail("capsh is not installed. Install libcap2-bin to start SheepShaver.")
+            if choice == "skip":
+                return run_user(exe_cmd, opts.workdir)
+            try:
+                return run_elevated(choice, ctx)
+            except AuthFailed as exc:
+                # a refused password or permission shows the error, then the dialog opens again
+                message_box(str(exc))
+                choice = None
     except Interrupted as exc:
         return 128 + exc.signum
     finally:

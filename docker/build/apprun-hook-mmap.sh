@@ -20,7 +20,7 @@
 			--no-mmap-check)
 				export MACEMU_MMAP_CHECK=0
 				;;
-			--mmap-mode=only-app|--mmap-mode=all-until-exit|--mmap-mode=all-until-reboot|--mmap-mode=skip)
+			--mmap-mode=ask|--mmap-mode=only-app|--mmap-mode=all-until-exit|--mmap-mode=all-until-reboot|--mmap-mode=skip)
 				export MACEMU_MMAP_MODE="${_arg#--mmap-mode=}"
 				;;
 			--su-elevator=sudo|--su-elevator=pkexec)
@@ -37,10 +37,11 @@
 	
 	if [ "${1:-nada}" = "--help" ]
 	then
-		echo "  --mmap-mode=only-app|all-until-exit|all-until-reboot|skip"
+		echo "  --mmap-mode=ask|only-app|all-until-exit|all-until-reboot|skip"
 		echo "    Pick the low memory choice without the dialog. only-app runs SheepShaver with"
 		echo "    CAP_SYS_RAWIO only; all-until-exit and all-until-reboot change system settings;"
-		echo "    skip starts SheepShaver without changes. Default: ask."
+		echo "    skip starts SheepShaver without changes. ask always shows the dialog. Default: the"
+		echo "    choice saved with \"Remember this choice\" (~/.config/SheepShaver/appimage-mmap-mode), else ask."
 		echo "  --su-elevator=sudo|pkexec (MACEMU_SU_ELEVATOR)"
 		echo "    Force the elevation tool. Default: pkexec, then sudo."
 		echo "  --no-mmap-check (MACEMU_MMAP_CHECK=0)"

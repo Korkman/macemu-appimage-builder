@@ -38,6 +38,7 @@ CHOICE_INTRO = (
 
 # text wrap width in pixels for the launcher's dialogs
 DIALOG_WRAP = 640
+DIALOG_THEME = "clam"
 # longer text in message_box scrolls past this many lines
 MAX_TEXT_LINES = 20
 
@@ -107,7 +108,7 @@ def message_box(text):
     import tkinter
     from tkinter import ttk
 
-    root = tkinter.Tk()
+    root = new_dialog()
     root.title("SheepShaver")
     root.resizable(False, False)
     frame = ttk.Frame(root, padding=16)
@@ -157,10 +158,9 @@ def fail(message):
 
 def ask_password(user):
     """Password dialog with ttk widgets. Returns the password, or None if cancelled."""
-    import tkinter
     from tkinter import ttk
 
-    root = tkinter.Tk()
+    root = new_dialog()
     root.title("SheepShaver")
     root.resizable(False, False)
     frame = ttk.Frame(root, padding=16)
@@ -191,6 +191,16 @@ def ask_password(user):
     return result["value"]
 
 
+def new_dialog():
+    """Creates a dialog window with the launcher's ttk theme applied."""
+    import tkinter
+    from tkinter import ttk
+
+    root = tkinter.Tk()
+    ttk.Style(root).theme_use(DIALOG_THEME)
+    return root
+
+
 def show_centered(root):
     # Tk's own centering, as used by tk_messageBox. The window stays hidden until it is placed, so it does not flash at the wrong spot.
     root.withdraw()
@@ -214,7 +224,7 @@ def ask_choice(keys, saved_mode, skip):
     import tkinter
     from tkinter import ttk
 
-    root = tkinter.Tk()
+    root = new_dialog()
     root.title("SheepShaver")
     root.resizable(False, False)
     frame = ttk.Frame(root, padding=16)

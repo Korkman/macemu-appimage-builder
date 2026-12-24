@@ -51,7 +51,7 @@ They also print the SDL video driver in use to the terminal.
 - Keeps the Mac's Kernel Data at its real address, which Linux does not block.
 - Defaults to Wayland with X11 as fallback. Upstream forces X11 because of the low memory mapping. `SDL_VIDEODRIVER` overrides the default.
 
-**Cost:** redirecting makes JIT memory accesses slower. See the [MacBench 5 results](#macbench-5-results). In a synthetic test, a loop with only memory accesses took about 35% longer and a mixed loop about 10-15% longer. Code without memory accesses was not affected. Because of this cost, the x86_64 AppImage contains both binaries, and a dialog on startup lets users choose.
+**Cost:** redirecting makes JIT memory accesses slower. See the [MacBench 5 results](#macbench-5-results). In a synthetic test, a loop with only memory accesses takes about 17% longer and a mixed loop about 3% longer (30% and 10% before the address check was shortened). Code without memory accesses was not affected. Because of this cost, the x86_64 AppImage contains both binaries, and a dialog on startup lets users choose.
 
 **Origin:** patch 5 is by [guimaraeslucas](https://github.com/guimaraeslucas), proposed upstream as [macemu #343](https://github.com/kanjitalk755/macemu/pull/343). We took it from [Zac-OS-9](https://github.com/chromasystemprofessional/Zac-OS-9/tree/main/emulation/patches), whose copy lacks the switch to the redirecting opcodes. We only updated one context line. Patch 6 was written for this repository.
 **Upstream status:** #343 was declined on 2026-12-21 because of the speed cost, and because Linux has a workaround (changing the system settings). Expect to maintain both patches here.
@@ -63,7 +63,7 @@ i386 has no patched binary and always needs access to low memory.
 
 ### MacBench 5 results
 
-Measured on a laptop with an Intel Core i7-1260P in performance mode. Higher scores are better. Percentages are relative to the regular SheepShaver.
+Measured on a laptop with an Intel Core i7-1260P in performance mode. Higher scores are better. Percentages are relative to the regular SheepShaver. The patched binary was measured before its address check was shortened, so it should score higher now.
 
 | Test | PowerMac G3/300 | Regular, X11 (default) | Patched, X11 | Patched, Wayland (default) |
 |---|---|---|---|---|

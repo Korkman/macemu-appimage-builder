@@ -63,16 +63,16 @@ i386 has no patched binary and always needs access to low memory.
 
 ### MacBench 5 results
 
-Measured on a laptop with an Intel Core i7-1260P in performance mode. Higher scores are better. Percentages are relative to the regular SheepShaver. The patched binary was measured before its address check was shortened, so it should score higher now.
+Measured on a laptop with an Intel Core i7-1260P in performance mode. Higher scores are better. Percentages are relative to the regular SheepShaver. Each binary used its default video driver.
 
-| Test | PowerMac G3/300 | Regular, X11 (default) | Patched, X11 | Patched, Wayland (default) |
-|---|---|---|---|---|
-| Processor | 1000 | 3158 | 2545 (−19%) | 2552 (−19%) |
-| Floating Point | 1000 | 5155 | 5322 (+3%) | 5361 (+4%) |
-| Graphics | 1000 | 16120 | 13148 (−18%) | 13310 (−17%) |
-| Publishing Graphics | 1000 | 16623 | 13657 (−18%) | 13971 (−16%) |
+| Test | PowerMac G3/300 | Regular, X11 | Patched, Wayland |
+|---|---|---|---|
+| Processor | 1000 | 3806 | 2578 (−32%) |
+| Floating Point | 1000 | 6420 | 6204 (−3%) |
+| Graphics | 1000 | 18756 | 14852 (−21%) |
+| Publishing Graphics | 1000 | 19111 | 15337 (−20%) |
 
-The video driver makes no significant difference. Scores vary between runs by a few percent: the patches do not make floating point faster, so the gains there are such variation. A cold CPU scores higher (up to 6% in Processor), so warm it up before comparing. To run the patched binary on X11, set the environment variable `SDL_VIDEODRIVER=x11`.
+Treat the percentages as approximate: the same binary has scored up to 25% differently between sessions, depending among other things on CPU temperature. To compare the binaries, warm up the CPU and alternate between them in one session.
 
 ## Updating the patches
 

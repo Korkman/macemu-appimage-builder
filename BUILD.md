@@ -26,6 +26,10 @@ Examples:
 sudo ./compile x86_64
 # build BasiliskII package only, for x86_64
 sudo ./compile x86_64 basilisk2
+# leave out the second, patched SheepShaver x86_64 binary (see PATCHES.md below)
+sudo SKIP_LOWMEM_PATCHES=y ./compile x86_64
+# build without running the tests (see Tests below)
+sudo SKIP_TESTS=y ./compile x86_64
 # enter debug shell for the SheepShaver build environment in i386
 sudo ./compile i386 debug buildenv-sheepshaver
 ```
@@ -46,8 +50,19 @@ and untagged images)
 ### The build process explained
 Builds are done through use of a Dockerfile. The script `compile` passes configuration variables to `docker build`. This makes the base distribution easily swappable (as long as it's Debian based) and keeps build dependencies in easy to purge containers. Also each step inside the Dockerfile is cached, so iterations are quick when something breaks or changes are made.
 
+### Emulator patches
+The emulator sources are patched before compiling. [PATCHES.md](docker/build/PATCHES.md) describes what each patch does, where it comes from and how to update it.
+
+### Tests
+SheepShaver builds end with a few automated tests from [docker/build/tests](docker/build/tests). If one fails, the build stops without producing output, and the build log contains lines starting with `FAILED`.
+
+- `jit-test.sh` runs about 260 to 380 PowerPC instruction cases through the JIT and the interpreter and compares the results. It runs for each SheepShaver binary. Platforms without JIT (aarch64) skip it.
+- `app-test.sh` unpacks the finished AppImage and checks that the binaries load, that the bundled Python and Tk work, that the launcher restores system settings, and that each choice and option starts the right binary. The dialog, the administrator prompt and the emulator are replaced with stand-ins.
+
+They do not boot Mac OS or open a window, so try a new build before relying on it. BasiliskII has no tests. `SKIP_TESTS=y` builds without the tests.
+
 ### Build stages
 Through the use of [multi-stage](https://docs.docker.com/develop/develop-images/multistage-build/) and [BuildKit](https://docs.docker.com/develop/develop-images/build_enhancements/), the process is partially parallelized.
 
-The stage "buildenv" prepares all build dependencies, stages "buildenv-basilisk2" and "buildenv-sheepshaver" compile and package to "/output" inside the image. The stages "basilisk2", "sheepshaver" and "combined" reduce the image to the contents of "/output". The script `compile` passes options so the build process will extract the final image to the host directory ./output.
+The stage "buildenv" prepares all build dependencies, stages "buildenv-basilisk2" and "buildenv-sheepshaver" compile and package to "/output" inside the image. For x86_64, the stage "sheepshaver-lowmem-y" compiles a second SheepShaver binary with additional patches, which "buildenv-sheepshaver" adds to the AppImage. The stages "basilisk2", "sheepshaver" and "combined" reduce the image to the contents of "/output". The script `compile` passes options so the build process will extract the final image to the host directory ./output.
 

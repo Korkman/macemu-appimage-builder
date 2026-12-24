@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-# Asks how SheepShaver may use low memory addresses, applies the choice with one administrator prompt,
+# Asks how SheepShaver may use low memory addresses, or whether to run without them, applies the choice with one administrator prompt,
 # then starts SheepShaver with its stdout and stderr passed through. Bundled in the AppImage, run by AppRun.sh.
 # --mmap-mode applies one choice without the dialog ("ask" always shows it); --su-elevator (or MACEMU_SU_ELEVATOR) selects sudo or pkexec.
 # Unset means automatic.
+# x86_64 also bundles SheepShaver-lowmem next to SheepShaver: slower, but it needs no low memory ("patched").
 
 import argparse
 import glob
@@ -35,6 +36,9 @@ INNER = (
 CHOICE_INTRO = (
     "SheepShaver requires low memory address access, which is currently blocked. Your options:"
 )
+CHOICE_INTRO_PATCHED = (
+    "SheepShaver runs fastest with low memory address access, which is currently blocked. Your options:"
+)
 
 # text wrap width in pixels for the launcher's dialogs
 DIALOG_WRAP = 640
@@ -42,10 +46,12 @@ DIALOG_THEME = "clam"
 # longer text in message_box scrolls past this many lines
 MAX_TEXT_LINES = 20
 
-# "only-app" runs SheepShaver under capsh; the other modes change system settings.
-MODES = ["only-app", "all-until-exit", "all-until-reboot", "skip"]
+# "patched" runs the binary which needs no low memory access. "only-app" runs SheepShaver under capsh.
+# "all-until-exit" and "all-until-reboot" change system settings. "skip" is only offered without a patched binary.
+MODES = ["patched", "only-app", "all-until-exit", "all-until-reboot", "skip"]
 
 CHOICE_LABELS = {
+    "patched": "Run a patched binary, slightly slower (no system changes)",
     "only-app": "Give SheepShaver access once",
     "all-until-exit": "Give all programs access until SheepShaver exits",
     "all-until-reboot": "Give all programs access until reboot",
@@ -59,8 +65,18 @@ def learn_more_text(ctx):
     selinux_off = f"    sudo {ctx.setsebool} {SELINUX_BOOL} off"
     sysctl_on = f"    sudo sh -c 'echo 0 > {MMAP_SYSCTL}'"
     sysctl_off = f"    sudo sh -c 'echo {ctx.sysctl_value} > {MMAP_SYSCTL}'"
-    lines = [
-        "Why root is needed:",
+    lines = []
+    if ctx.patched_cmd:
+        lines += [
+            "Option 'Run a patched binary, slightly slower':",
+            "Starts a second SheepShaver which is modified to work without low memory address access."
+            " It needs no administrator rights and changes nothing on your system."
+            " The extra work slows down programs which access memory a lot.",
+            "All other options start the regular, faster SheepShaver.",
+            "",
+        ]
+    lines += [
+        "Why root is needed for the other options:" if ctx.patched_cmd else "Why root is needed:",
         "These settings allow programs to place data at low memory addresses, which is normally blocked to increase security."
         " A bug in the kernel could then allow a malicious program to gain elevated privileges.",
         "",
@@ -201,6 +217,19 @@ def new_dialog():
     return root
 
 
+def dialog_error():
+    """Returns why dialogs cannot be shown (no X display, missing library), or None if they can."""
+    try:
+        import tkinter
+    except ImportError as exc:
+        return str(exc)
+    try:
+        new_dialog().destroy()
+    except tkinter.TclError as exc:
+        return str(exc)
+    return None
+
+
 def show_centered(root):
     # Tk's own centering, as used by tk_messageBox. The window stays hidden until it is placed, so it does not flash at the wrong spot.
     root.withdraw()
@@ -219,7 +248,7 @@ def button_group(frame, row, buttons):
         ttk.Button(group, text=label, command=command).pack(side="left", padx=(8, 0))
 
 
-def ask_choice(keys, saved_mode, skip):
+def ask_choice(keys, saved_mode, skip, intro):
     """Shows the options dialog, preselecting the last choice. Returns (chosen key, do-not-show flag), or None if cancelled."""
     import tkinter
     from tkinter import ttk
@@ -230,7 +259,7 @@ def ask_choice(keys, saved_mode, skip):
     frame = ttk.Frame(root, padding=16)
     frame.grid(sticky="nsew")
 
-    ttk.Label(frame, text=CHOICE_INTRO, wraplength=DIALOG_WRAP, justify="left").grid(
+    ttk.Label(frame, text=intro, wraplength=DIALOG_WRAP, justify="left").grid(
         row=0, column=0, columnspan=2, sticky="w", pady=(0, 8))
     selected = tkinter.StringVar(root, value=saved_mode if saved_mode in keys else keys[0])
     for row, key in enumerate(keys, start=1):
@@ -294,8 +323,9 @@ def write_saved(mode, skip):
 
 def ask_user_choice(ctx, keys, saved_mode, skip):
     """Runs the dialog until OK is pressed. Returns (mode, do-not-show flag), or None if cancelled."""
+    intro = CHOICE_INTRO_PATCHED if ctx.patched_cmd else CHOICE_INTRO
     while True:
-        picked = ask_choice(keys, saved_mode, skip)
+        picked = ask_choice(keys, saved_mode, skip, intro)
         if picked is None:
             return None
         action, key, remember = picked
@@ -492,6 +522,12 @@ def wait_for_root(proc):
             continue
 
 
+def patched_command(exe_cmd):
+    """Command line for the binary patched to run without low memory, or None if this build has none."""
+    exe = exe_cmd[0] + "-lowmem"
+    return [exe] + exe_cmd[1:] if os.path.exists(exe) else None
+
+
 def run_elevated(choice, ctx):
     """Applies the chosen access with one administrator prompt and runs SheepShaver. Returns its exit status."""
     tmpdir = tempfile.mkdtemp(prefix="sheepshaver-")
@@ -546,6 +582,7 @@ def main(argv):
         workdir=opts.workdir,
         env_file=opts.env_file,
         exe_cmd=exe_cmd,
+        patched_cmd=patched_command(exe_cmd),
         launcher_pid=os.getpid(),
         sysctl_value=sysctl_value,
         setsebool=setsebool,
@@ -555,14 +592,27 @@ def main(argv):
     ctx.need_selinux = bool(getsebool and setsebool) and selinux_blocked(getsebool)
     install_signal_handlers()
     try:
-        if not ctx.need_sysctl and not ctx.need_selinux:
-            return run_user(exe_cmd, opts.workdir)
-        keys = [key for key in MODES if key != "only-app" or (ctx.need_sysctl and ctx.capsh)]
-        saved_mode, saved_skip = read_saved()
+        unavailable = "skip" if ctx.patched_cmd else "patched"
+        modes = [key for key in MODES if key != unavailable]
         choice = opts.mmap_mode if opts.mmap_mode in MODES else None
+        saved_mode, saved_skip = read_saved()
+        if ctx.patched_cmd:
+            # "skip" means no system changes, which is what the patched binary is for
+            choice = "patched" if choice == "skip" else choice
+            saved_mode = "patched" if saved_mode == "skip" else saved_mode
+        elif choice == "patched":
+            choice = None
+        if choice != "patched" and not ctx.need_sysctl and not ctx.need_selinux:
+            return run_user(exe_cmd, opts.workdir)
+        keys = [key for key in modes if key != "only-app" or (ctx.need_sysctl and ctx.capsh)]
         if choice is None and opts.mmap_mode == "auto" and saved_skip and saved_mode in keys:
             choice = saved_mode
         while True:
+            if choice is None and ctx.patched_cmd:
+                error = dialog_error()
+                if error:
+                    print(f"Cannot show the low memory dialog, running the patched binary: {error}", file=sys.stderr)
+                    choice = "patched"
             if choice is None:
                 picked = ask_user_choice(ctx, keys, saved_mode, saved_skip)
                 if picked is None:
@@ -574,6 +624,8 @@ def main(argv):
                 return fail("Access once is only needed when vm.mmap_min_addr is not 0. Choose another option.")
             if choice == "only-app" and ctx.capsh is None:
                 return fail("capsh is not installed. Install libcap2-bin to start SheepShaver.")
+            if choice == "patched":
+                return run_user(ctx.patched_cmd, opts.workdir)
             if choice == "skip":
                 return run_user(exe_cmd, opts.workdir)
             try:

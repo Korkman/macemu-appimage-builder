@@ -93,9 +93,13 @@ If you don't have FUSE available, you can extract the contained files with the s
 The contained executable script "AppRun" will run the application.
 
 ### Anything else I should know about the AppImage builds?
-* (x86 only) The integrated scripts will inform about and try to handle low mmap addressing policies which would prevent SheepShaver from starting.
+* SheepShaver for i386 and x86_64 needs access to low memory addresses, which most Linux systems block (`vm.mmap_min_addr`, SELinux). The AppImage detects this and shows a dialog with your options on startup. Check "Do not show this again" to keep your choice, or start with `--mmap-mode=ask` to change it later.
+  * x86_64: the AppImage contains two versions of SheepShaver. The preselected option runs a patched version which works without low memory access and without administrator rights, but is slightly slower (up to 19% performance loss, see [benchmark](docker/build/PATCHES.md#macbench-5-results) for details). The other options allow low memory access, which requires administrator rights, and run the regular, faster version. If low memory access is already allowed, the regular version starts without asking. If you set `vm.mmap_min_addr` to 0 only for SheepShaver x86_64 in the past, you can restore your system's default and use the patched version.
+  * i386: only the options which require administrator rights are available.
+  * aarch64 does not need low memory access.
 * The option "sdlrender" is currently set to "software" to maximize compatibility. You can launch with opengl rendering from the menu item context menu. Do not expect much of a difference in performance.
-* To fight "phantom stuck keys" ([issue #20](https://github.com/Korkman/macemu-appimage-builder/issues/20)), patches are applied which either disable X server key repetition while running (default, repetition inside emulator works) or send key events to the X server to workaround the bug (cleaner, but not default as it triggers security dialogs on Wayland). See `--fix-phantom-keys` in `--help` for modes.
+* To fight "phantom stuck keys" ([issue #20](https://github.com/Korkman/macemu-appimage-builder/issues/20)), patches are applied which either disable X server key repetition while running (default, repetition inside emulator works) or send key events to the X server to workaround the bug (cleaner, but not default as it triggers security dialogs on Wayland). See `--fix-phantom-keys` in `--help` for modes. This only applies when running on X11 or XWayland; native Wayland does not have the problem.
+* On Wayland desktops, the patched version of SheepShaver x86_64 runs as a native Wayland application. To use XWayland instead, start it with the environment variable `SDL_VIDEODRIVER=x11`. The regular version and the i386 and aarch64 builds always default to XWayland.
 
 ## Building your own
 

@@ -72,20 +72,18 @@
 	#export PANGO_LIBDIR="$APPDIR/usr/lib"
 	#echo "PANGO_LIBDIR=${PANGO_LIBDIR}"
 	export GIO_MODULE_DIR="${HERE}/usr/lib/gio/modules"
+	# window decorations on Wayland compositors which do not draw them (GNOME)
+	export LIBDECOR_PLUGIN_DIR="${HERE}/usr/lib/libdecor/plugins-1"
 	
 	# startup.wav expected in same dir as app - change working dir accordingly
 	cd "$APPIMAGE_DIR"
 	
 	# NOTE: added --sdlrender software as a more conservative default (fixes crashes on Fedora 36)
 	_rc=0
-	if [ "${MACEMU_PAUSE_AFTER_RUN:-0}" = "1" ]
+	if [ "${MACEMU_MMAP_PROMPT:-0}" = "1" ]
 	then
-		"${EXEC}" --sdlrender software "$@" || _rc=$?
-		echo "Press enter to continue ..."; read -r enter
-	elif [ "${MACEMU_MMAP_PROMPT:-0}" = "1" ]
-	then
-		# the mmap hook found low memory blocked. The launcher asks how to allow it (one dialog), applies
-		# the choice with one root prompt, and runs SheepShaver with inherited stdio.
+		# the mmap hook found low memory blocked. The launcher asks what to do (one dialog), applies
+		# the choice with one root prompt if needed, and runs SheepShaver with inherited stdio.
 		# The environment goes through a file because sudo-rs has no -E and env_reset strips LD_LIBRARY_PATH,
 		# audio/display sockets, etc. host tool: must not load the bundled libs from LD_LIBRARY_PATH
 		_envfile=$(LD_LIBRARY_PATH= mktemp)
@@ -95,6 +93,10 @@
 			"$HERE/usr/bin/${EXEC}" --sdlrender software "$@" || _rc=$?
 	else
 		"${EXEC}" --sdlrender software "$@" || _rc=$?
+	fi
+	if [ "${MACEMU_PAUSE_AFTER_RUN:-0}" = "1" ]
+	then
+		echo "Press enter to continue ..."; read -r enter || true
 	fi
 	# need to stay in control to clear (kill) xsel at the end; this must run on every path
 	"$HERE/usr/bin/xsel" --clear || true

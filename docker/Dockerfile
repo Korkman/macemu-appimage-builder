@@ -1,6 +1,7 @@
 # syntax=docker/dockerfile:1
 ARG DISTRO=debian/eol:bullseye
 ARG MACEMU_SOURCE="git"
+ARG LOWMEM_BINARY="n"
 FROM $DISTRO AS buildenv
 
 ENV DEBIAN_FRONTEND='noninteractive'
@@ -8,6 +9,8 @@ ENV DEBIAN_FRONTEND='noninteractive'
 # download dependencies
 # retry transient download failures (e.g. 404s from flaky CDN edges)
 RUN echo 'Acquire::Retries "10";' > /etc/apt/apt.conf.d/99retries
+# bullseye security packages moved to the archive (debian/eol:bullseye, i386); no-op on other distros
+RUN if [ -f /etc/apt/sources.list ]; then sed -i 's#http://deb.debian.org/debian-security#http://archive.debian.org/debian-security#' /etc/apt/sources.list; fi
 # network steps use --security=insecure: default seccomp makes socket() fail with ENOSYS on i386 BuildKit builds (see compile)
 RUN --security=insecure apt-get update
 RUN --security=insecure apt-get -y --no-install-recommends install \
@@ -100,6 +103,16 @@ RUN [ "$PACKAGING" != "linuxdeploy" ] || ( \
 	ln -s /usr/local/bin/linuxdeploy.appdir/AppRun /usr/local/bin/linuxdeploy \
 )
 
+# compile libdecor: SDL needs it for title bars on Wayland compositors without server-side
+# decorations (GNOME). Neither focal nor bullseye packages it. The cairo plugin draws them;
+# the GTK3 plugin must stay off, it conflicts with GTK2 in the same process.
+RUN --security=insecure apt-get -y --no-install-recommends install \
+	meson ninja-build libwayland-dev wayland-protocols libdbus-1-dev libcairo2-dev libpango1.0-dev
+WORKDIR /usr/local/src/libdecor
+RUN --security=insecure git clone --depth 1 --branch 0.2.5 https://gitlab.freedesktop.org/libdecor/libdecor.git .
+RUN meson setup build --prefix=/usr/local --libdir=lib --buildtype=release -Ddemo=false -Dgtk=disabled -Ddbus=enabled \
+	&& ninja -C build install && ldconfig
+
 ARG SDL="2"
 WORKDIR /usr/local/src/sdl
 
@@ -129,9 +142,6 @@ RUN --security=insecure [ "$SDL" != 3 ] || apt-get -y --no-install-recommends in
 RUN --security=insecure [ "$SDL" != 3 ] || (apt info liburing-dev > /dev/null \
 	&& apt-get -y --no-install-recommends install liburing-dev \
 	|| echo "WARNING: no liburing-dev")
-RUN --security=insecure [ "$SDL" != 3 ] || (apt info libdecor-0-dev > /dev/null \
-	&& apt-get -y --no-install-recommends install libdecor-0-dev \
-	|| apt-get -y --no-install-recommends install libdecoration0-dev)
 RUN --security=insecure [ "$SDL" != 3 ] || (apt info libpipewire-0.3-dev > /dev/null \
 	&& apt-get -y --no-install-recommends install libpipewire-0.3-dev \
 	|| apt-get -y --no-install-recommends install libpipewire-0.2-dev)
@@ -158,7 +168,7 @@ FROM buildenv AS buildenv-src-local
 COPY build/macemu /usr/local/src/macemu
 WORKDIR /usr/local/src/macemu
 COPY build/apply-patches.sh build/*.patch /build/
-RUN /build/apply-patches.sh /build
+RUN /build/apply-patches.sh /build common
 
 
 
@@ -168,7 +178,7 @@ ARG MACEMU_GIT_ARGS="--depth 1 https://github.com/kanjitalk755/macemu"
 RUN --security=insecure git clone $MACEMU_GIT_ARGS macemu
 WORKDIR /usr/local/src/macemu
 COPY build/apply-patches.sh build/*.patch /build/
-RUN /build/apply-patches.sh /build
+RUN /build/apply-patches.sh /build common
 
 
 
@@ -228,6 +238,10 @@ COPY build/BasiliskII.desktop.in     AppDir/BasiliskII.desktop.in
 COPY build/BasiliskIIGUI.desktop.in  AppDir/BasiliskIIGUI.desktop.in
 
 RUN APPDIR=./AppDir /build/bundle-gtk2.sh
+# libdecor plugin (loaded at runtime, see LIBDECOR_PLUGIN_DIR in AppRun.sh)
+RUN mkdir -p AppDir/usr/lib/libdecor AppDir/usr/share/doc/libdecor && \
+	cp -r /usr/local/lib/libdecor/plugins-1 AppDir/usr/lib/libdecor/ && \
+	cp /usr/local/src/libdecor/LICENSE AppDir/usr/share/doc/libdecor/
 COPY build/apprun-hook-help.sh AppDir/apprun-hooks/05-apprun-hook-help.sh
 COPY build/apprun-hook-install.sh AppDir/apprun-hooks/10-apprun-hook-install.sh
 COPY build/apprun-hook-clear-clip.sh AppDir/apprun-hooks/20-apprun-hook-clear-clip.sh
@@ -240,6 +254,8 @@ RUN [ "$PACKAGING" != "linuxdeploy" ] || linuxdeploy \
 	--custom-apprun /build/AppRun.sh \
 	--executable ./BasiliskII \
 	--executable /usr/bin/xsel \
+	--library /usr/local/lib/libdecor-0.so.0 \
+	--deploy-deps-only AppDir/usr/lib/libdecor/plugins-1/libdecor-cairo.so \
 	--library /usr/lib/$(</ARCHDIR)libpango-1.0.so.0 \
 	--library /usr/lib/$(</ARCHDIR)libpangoft2-1.0.so.0 \
 	--library /usr/lib/$(</ARCHDIR)libpangocairo-1.0.so.0 \
@@ -265,6 +281,28 @@ RUN [ "$PACKAGING" != "tarball" ] || (echo "Packaging as tarball" && tar -czf /o
 
 
 
+# second SheepShaver binary, patched to run without low memory access (x86_64 only, LOWMEM_BINARY=y)
+FROM buildenv-src-$MACEMU_SOURCE AS sheepshaver-lowmem-y
+ARG SKIP_VHD="n"
+ARG SKIP_BINCUE="n"
+ARG SKIP_NATMEM="y"
+ARG SDL="2"
+RUN /build/apply-patches.sh /build lowmem
+COPY build/compile-sheepshaver.sh /build/
+RUN /build/compile-sheepshaver.sh
+RUN mkdir /lowmem && cp SheepShaver/src/Unix/SheepShaver /lowmem/SheepShaver-lowmem
+ARG SKIP_TESTS="n"
+COPY build/tests/ /build/tests/
+RUN [ "$SKIP_TESTS" = y ] || /build/tests/jit-test.sh lowmem
+
+# LOWMEM_BINARY=n: nothing to add
+FROM buildenv AS sheepshaver-lowmem-n
+RUN mkdir /lowmem
+
+FROM sheepshaver-lowmem-$LOWMEM_BINARY AS sheepshaver-lowmem
+
+
+
 # sheepshaver thread
 FROM buildenv-src-$MACEMU_SOURCE AS buildenv-sheepshaver
 ARG SKIP_VHD="n"
@@ -274,29 +312,9 @@ ARG PACKAGING="linuxdeploy"
 ARG SDL="2"
 
 # compile SheepShaver
-WORKDIR /usr/local/src/macemu/SheepShaver
-RUN make links
+COPY build/compile-sheepshaver.sh /build/
+RUN /build/compile-sheepshaver.sh
 WORKDIR /usr/local/src/macemu/SheepShaver/src/Unix
-RUN NO_CONFIGURE=1 ./autogen.sh
-
-RUN  \
-	LIBS=-ldl ./configure \
-	$([ "$SDL" = 3 ] && echo -n "--with-sdl3" || echo -n "") \
-	$([ "$SKIP_BINCUE" = y ] && echo -n "" || echo -n "--with-bincue") \
-	$([ "$SKIP_VHD" = y ] && echo -n "" || echo -n "--with-libvhd") \
-	--with-x \
-	--without-esd \
-	$([ "$SKIP_NATMEM" = y ] && echo -n "" || echo -n "--enable-addressing=direct,0x10000000") \
-	--with-vdeplug \
-;
-#	--enable-standalone-gui \ # combining the standalone gui with bincue breaks the build
-
-# hotfix: remove this obsolete include to support bincue with SDL3
-RUN sed -i 's/#include <SDL_audio.h>//g' /usr/local/src/macemu/BasiliskII/src/bincue.cpp
-
-#FROM scratch AS debug-skip-this
-RUN make -j $(nproc)
-RUN strip SheepShaver
 RUN make install DESTDIR=AppDir
 
 # package SheepShaver
@@ -321,18 +339,28 @@ COPY build/SheepShaver.desktop.in    AppDir/SheepShaver.desktop.in
 COPY build/SheepShaverGUI.desktop.in AppDir/SheepShaverGUI.desktop.in
 
 RUN APPDIR=./AppDir /build/bundle-gtk2.sh
-# python3 + tkinter for the mmap launcher (x86 only; SKIP_NATMEM=n removes the hook)
-RUN --security=insecure [ "$SKIP_NATMEM" = n ] || apt-get -y --no-install-recommends install python3 python3-tk tk
+# libdecor plugin (loaded at runtime, see LIBDECOR_PLUGIN_DIR in AppRun.sh)
+RUN mkdir -p AppDir/usr/lib/libdecor AppDir/usr/share/doc/libdecor && \
+	cp -r /usr/local/lib/libdecor/plugins-1 AppDir/usr/lib/libdecor/ && \
+	cp /usr/local/src/libdecor/LICENSE AppDir/usr/share/doc/libdecor/
+# python3 + tkinter for the mmap launcher (LOWMEM_SETUP=n replaces the hook)
+ARG LOWMEM_SETUP="y"
+RUN --security=insecure [ "$LOWMEM_SETUP" = n ] || apt-get -y --no-install-recommends install python3 python3-tk tk
 COPY build/bundle-python-tk.sh /build/bundle-python-tk.sh
-RUN [ "$SKIP_NATMEM" = n ] || APPDIR=./AppDir /build/bundle-python-tk.sh
+RUN [ "$LOWMEM_SETUP" = n ] || APPDIR=./AppDir /build/bundle-python-tk.sh
 COPY build/launcher.py AppDir/usr/share/macemu/launcher.py
 COPY build/apprun-hook-help.sh AppDir/apprun-hooks/05-apprun-hook-help.sh
 COPY build/apprun-hook-install.sh AppDir/apprun-hooks/10-apprun-hook-install.sh
 COPY build/apprun-hook-mmap.sh AppDir/apprun-hooks/20-apprun-hook-mmap.sh
+COPY build/apprun-hook-mmap-compat.sh /build/apprun-hook-mmap-compat.sh
 COPY build/apprun-hook-clear-clip.sh AppDir/apprun-hooks/20-apprun-hook-clear-clip.sh
 COPY build/apprun-hook-key-reset.sh AppDir/apprun-hooks/25-apprun-hook-key-reset.sh
 COPY build/apprun-hook-pause.sh AppDir/apprun-hooks/30-apprun-hook-pause.sh
-RUN if [ "$SKIP_NATMEM" = n ]; then rm AppDir/apprun-hooks/20-apprun-hook-mmap.sh; fi
+RUN if [ "$LOWMEM_SETUP" = n ]; then cp /build/apprun-hook-mmap-compat.sh AppDir/apprun-hooks/20-apprun-hook-mmap.sh && rm -r AppDir/usr/share/macemu; fi
+# AppRun.sh, the mmap hook and the launcher detect the second binary by its presence in usr/bin.
+# linuxdeploy also bundles libraries for executables which are already there.
+COPY --from=sheepshaver-lowmem /lowmem/ /lowmem/
+RUN mkdir -p AppDir/usr/bin && cp -r /lowmem/. AppDir/usr/bin/
 RUN [ "$PACKAGING" != "linuxdeploy" ] || linuxdeploy \
 	--appdir AppDir \
 	--desktop-file=/build/SheepShaver.desktop \
@@ -341,6 +369,8 @@ RUN [ "$PACKAGING" != "linuxdeploy" ] || linuxdeploy \
 	--executable ./SheepShaver \
 	--executable /usr/bin/xsel \
 	--library /usr/lib/$(</ARCHDIR)libXtst.so.6 \
+	--library /usr/local/lib/libdecor-0.so.0 \
+	--deploy-deps-only AppDir/usr/lib/libdecor/plugins-1/libdecor-cairo.so \
 	--library /usr/lib/$(</ARCHDIR)libpango-1.0.so.0 \
 	--library /usr/lib/$(</ARCHDIR)libpangoft2-1.0.so.0 \
 	--library /usr/lib/$(</ARCHDIR)libpangocairo-1.0.so.0 \
@@ -359,10 +389,18 @@ RUN [ "$PACKAGING" != "linuxdeploy" ] || ( \
 	mv SheepShaver-*.AppImage SheepShaver.AppImage && \
 	cp ./*.AppImage /output/ && \
 	./SheepShaver.AppImage --appimage-extract > /dev/null && \
-	appdir-lint.sh squashfs-root && \
-	rm -rf squashfs-root \
+	appdir-lint.sh squashfs-root \
 )
 RUN [ "$PACKAGING" != "tarball" ] || (echo "Packaging as tarball" && tar -czf /output/SheepShaver.AppDir.tar.gz AppDir)
+
+# test SheepShaver; a failure stops the build, so nothing is published
+ARG LOWMEM_BINARY="n"
+ARG SKIP_TESTS="n"
+COPY build/tests/ /build/tests/
+RUN [ "$SKIP_TESTS" = y ] || /build/tests/jit-test.sh regular
+RUN [ "$SKIP_TESTS" = y ] || [ "$PACKAGING" != "linuxdeploy" ] || \
+	LOWMEM_SETUP="$LOWMEM_SETUP" LOWMEM_BINARY="$LOWMEM_BINARY" /build/tests/app-test.sh squashfs-root
+RUN rm -rf squashfs-root
 
 
 

@@ -1,0 +1,360 @@
+diff --git a/SheepShaver/src/CrossPlatform/sigsegv.cpp b/SheepShaver/src/CrossPlatform/sigsegv.cpp
+index 10591c1..80cf3f1 100644
+--- a/SheepShaver/src/CrossPlatform/sigsegv.cpp
++++ b/SheepShaver/src/CrossPlatform/sigsegv.cpp
+@@ -2710,6 +2710,117 @@ template<typename T> void safeStore(uint32_t a, T d) {
+ 
+ #endif
+ 
++#if defined(__linux__) && defined(__x86_64__) && defined(USE_BSS_LOWMEM) && !defined(CONFIGURE_TEST_SIGSEGV_RECOVERY)
++// Page zero lives in gZeroPage. Most precompiled opcodes translate its address
++// themselves; the others (lmw, stmw, dcbz, lwarx, stwcx., lvx, stvx, lbz+extsb)
++// fault and are emulated here. Handles MOV, MOVZX, MOVSX and MOVDQA with any
++// addressing mode.
++extern "C" char etext;
++
++static bool lowmem_emulate_access(uintptr_t ea, mcontext_t *mc)
++{
++	greg_t * const gregs = mc->gregs;
++	static const int regmap[16] = {
++		REG_RAX, REG_RCX, REG_RDX, REG_RBX, REG_RSP, REG_RBP, REG_RSI, REG_RDI,
++		REG_R8, REG_R9, REG_R10, REG_R11, REG_R12, REG_R13, REG_R14, REG_R15
++	};
++
++	// Only generated code: a null pointer in the emulator itself must still crash
++	const uintptr_t pc = (uintptr_t)gregs[REG_RIP];
++	if (ea >= sizeof(gZeroPage) || pc > 0xffffffffUL || (pc >= 0x78048000UL && pc < (uintptr_t)&etext))
++		return false;
++
++	const uint8_t *p = (const uint8_t *)pc;
++	bool opsize16 = false;
++	uint8_t rex = 0;
++	if (*p == 0x66) { opsize16 = true; p++; }
++	if ((*p & 0xf0) == 0x40) rex = *p++;
++	const int opsize = (rex & 8) ? 8 : opsize16 ? 2 : 4;
++
++	enum { LOAD, LOAD_ZX, LOAD_SX, LOAD_XMM, STORE, STORE_IMM, STORE_XMM } op;
++	int size;
++	switch (*p++) {
++	case 0x88: op = STORE; size = 1; break;
++	case 0x89: op = STORE; size = opsize; break;
++	case 0x8a: op = LOAD; size = 1; break;
++	case 0x8b: op = LOAD; size = opsize; break;
++	case 0xc6: op = STORE_IMM; size = 1; break;
++	case 0xc7: op = STORE_IMM; size = opsize; break;
++	case 0x0f:
++		switch (*p++) {
++		case 0x6f: if (!opsize16) return false; op = LOAD_XMM; size = 16; break;
++		case 0x7f: if (!opsize16) return false; op = STORE_XMM; size = 16; break;
++		case 0xb6: op = LOAD_ZX; size = 1; break;
++		case 0xb7: op = LOAD_ZX; size = 2; break;
++		case 0xbe: op = LOAD_SX; size = 1; break;
++		case 0xbf: op = LOAD_SX; size = 2; break;
++		default: return false;
++		}
++		break;
++	default:
++		return false;
++	}
++	if (ea + size > sizeof(gZeroPage))
++		return false;
++
++	const uint8_t modrm = *p++;
++	const int mod = modrm >> 6, rm = modrm & 7;
++	const int regno = ((modrm >> 3) & 7) | ((rex & 4) << 1);
++	if (mod == 3 || (mod == 0 && rm == 5))
++		return false;
++	// AH, CH, DH, BH are never used by the opcodes
++	if (size == 1 && (op == LOAD || op == STORE) && !rex && regno >= 4)
++		return false;
++	int disp = mod == 1 ? 1 : mod == 2 ? 4 : 0;
++	if (rm == 4 && (*p++ & 7) == 5 && mod == 0)
++		disp = 4;
++	p += disp;
++
++	uint8_t * const m = &gZeroPage[ea];
++	greg_t &reg = gregs[regmap[regno]];
++	uint64_t v = 0;
++	switch (op) {
++	case STORE:
++		memcpy(m, &reg, size);
++		break;
++	case STORE_IMM: {
++		const int immsize = size == 8 ? 4 : size;
++		int32_t imm = 0;
++		memcpy(&imm, p, immsize);
++		p += immsize;
++		const int64_t simm = imm;
++		memcpy(m, &simm, size);
++		break;
++	}
++	case LOAD_XMM:
++		memcpy(&mc->fpregs->_xmm[regno], m, size);
++		break;
++	case STORE_XMM:
++		memcpy(m, &mc->fpregs->_xmm[regno], size);
++		break;
++	case LOAD:
++		memcpy(&v, m, size);
++		if (size >= 4)
++			reg = v;
++		else
++			memcpy(&reg, &v, size);
++		break;
++	case LOAD_ZX:
++	case LOAD_SX:
++		memcpy(&v, m, size);
++		if (op == LOAD_SX)
++			v = size == 1 ? (int64_t)(int8_t)v : (int64_t)(int16_t)v;
++		if (opsize == 2)
++			memcpy(&reg, &v, 2);
++		else
++			reg = opsize == 4 ? (uint32_t)v : v;
++		break;
++	}
++	gregs[REG_RIP] = (greg_t)(uintptr_t)p;
++	return true;
++}
++#endif
++
+ // This function handles the badaccess to memory.
+ // It is called from the signal handler or the exception handler.
+ static bool handle_badaccess(SIGSEGV_FAULT_HANDLER_ARGLIST_1)
+@@ -2785,62 +2896,8 @@ static bool handle_badaccess(SIGSEGV_FAULT_HANDLER_ARGLIST_1)
+ 	}
+ #endif
+ #if defined(__linux__) && defined(__x86_64__) && defined(USE_BSS_LOWMEM) && !defined(CONFIGURE_TEST_SIGSEGV_RECOVERY)
+-	{
+-		uintptr_t fa = (uintptr_t)SI.addr;
+-		if (fa < 0x3000UL || (fa & ~0x1fffUL) == 0x68ffe000UL || (fa & ~0x1fffUL) == 0x5fffe000UL) {
+-			greg_t *gregs = ((ucontext_t *)scp)->uc_mcontext.gregs;
+-			uint8_t *rip = (uint8_t *)gregs[REG_RIP];
+-			switch (rip[0]) {
+-				case 0x0f:
+-					if (rip[1] == 0xb7 && rip[2] == 0x00) {
+-						gregs[REG_RAX] = safeLoad<uint16_t>((uint32_t)gregs[REG_RAX]);
+-						gregs[REG_RIP] += 3;
+-						return true;
+-					}
+-					break;
+-				case 0x44:
+-					if (rip[1] == 0x0f && rip[2] == 0xb6 && rip[3] == 0x20) {
+-						gregs[REG_R12] = safeLoad<uint8_t>((uint32_t)gregs[REG_RAX]);
+-						gregs[REG_RIP] += 4;
+-						return true;
+-					}
+-					break;
+-				case 0x48:
+-					if (rip[1] == 0xc7 && rip[2] == 0x00) {
+-						int32_t imm = (int32_t)((uint32_t)rip[3] | ((uint32_t)rip[4] << 8) | ((uint32_t)rip[5] << 16) | ((uint32_t)rip[6] << 24));
+-						safeStore<uint64_t>((uint32_t)gregs[REG_RAX], (uint64_t)(int64_t)imm);
+-						gregs[REG_RIP] += 7;
+-						return true;
+-					}
+-					else if (rip[1] == 0xc7 && rip[2] == 0x40) {
+-						int32_t imm = (int32_t)((uint32_t)rip[4] | ((uint32_t)rip[5] << 8) | ((uint32_t)rip[6] << 16) | ((uint32_t)rip[7] << 24));
+-						safeStore<uint64_t>((uint32_t)(gregs[REG_RAX] + (signed char)rip[3]), (uint64_t)(int64_t)imm);
+-						gregs[REG_RIP] += 8;
+-						return true;
+-					}
+-					break;
+-				case 0x89:
+-					if (rip[1] == 0x02) {
+-						safeStore<uint32_t>((uint32_t)gregs[REG_RDX], (uint32_t)gregs[REG_RAX]);
+-						gregs[REG_RIP] += 2;
+-						return true;
+-					}
+-					else if (rip[1] == 0x10) {
+-						safeStore<uint32_t>((uint32_t)gregs[REG_RAX], (uint32_t)gregs[REG_RDX]);
+-						gregs[REG_RIP] += 2;
+-						return true;
+-					}
+-					break;
+-				case 0x8b:
+-					if (rip[1] == 0x00) {
+-						gregs[REG_RAX] = safeLoad<uint32_t>((uint32_t)gregs[REG_RAX]);
+-						gregs[REG_RIP] += 2;
+-						return true;
+-					}
+-					break;
+-			}
+-		}
+-	}
++	if (lowmem_emulate_access((uintptr_t)SI.addr, &((ucontext_t *)scp)->uc_mcontext))
++		return true;
+ #endif
+ 	// Call user's handler and reinstall the global handler, if required
+ 	switch (SIGSEGV_FAULT_HANDLER_INVOKE(SIP)) {
+diff --git a/SheepShaver/src/Unix/dyngen_precompiled/basic-dyngen-ops-x86_64_macos.hpp b/SheepShaver/src/Unix/dyngen_precompiled/basic-dyngen-ops-x86_64_macos.hpp
+index 8c9578b..abd987d 100644
+--- a/SheepShaver/src/Unix/dyngen_precompiled/basic-dyngen-ops-x86_64_macos.hpp
++++ b/SheepShaver/src/Unix/dyngen_precompiled/basic-dyngen-ops-x86_64_macos.hpp
+@@ -1,6 +1,26 @@
+ #define ADD_RAX_RCX 0x01,0xc8
+ #define ADD_RDX_RCX 0x01,0xca
+ #define ADD_RAX_RDX 0x01,0xd0
++#ifdef USE_BSS_LOWMEM
++/* Only page zero is relocated, Kernel Data is mapped at its Mac address.
++   Same size and same immediate offsets as the generic variants below: the
++   gKernelData immediate lands in the (never executed) padding. */
++#define TRANS_RAX \
++	0x48,0x3D,0x00,0x30,0x00,0x00,\
++	0x72,0x16,\
++	0xEB,0x1A,\
++	0x90,0x90,0x90,0x90,0x90,0x90,0x90,0x90,0x90,0x90,\
++	0x90,0x90,0x90,0x90,0x90,0x90,0x90,0x90,0x90,0x90,\
++	0x48,0x05,0x00,0x00,0x00,0x00
++
++#define TRANS_RDX \
++	0x48,0x81,0xFA,0x00,0x30,0x00,0x00,\
++	0x72,0x19,\
++	0xEB,0x1E,\
++	0x90,0x90,0x90,0x90,0x90,0x90,0x90,0x90,0x90,0x90,0x90,0x90,\
++	0x90,0x90,0x90,0x90,0x90,0x90,0x90,0x90,0x90,0x90,0x90,\
++	0x48,0x81,0xC2,0x00,0x00,0x00,0x00
++#else
+ #define TRANS_RAX \
+ 	0x48,0x3D,0x00,0x30,0x00,0x00,\
+ 	0x72,0x16,\
+@@ -20,6 +40,7 @@
+ 	0x48,0x81,0xC2,0x00,0x00,0x00,0x00,\
+ 	0xEB,0x07,\
+ 	0x48,0x81,0xC2,0x00,0x00,0x00,0x00
++#endif
+ 
+ #ifdef DYNGEN_IMPL
+ extern uint8 gZeroPage[0x3000], gKernelData[0x2000];
+diff --git a/SheepShaver/src/Unix/dyngen_precompiled/basic-dyngen-ops.hpp b/SheepShaver/src/Unix/dyngen_precompiled/basic-dyngen-ops.hpp
+index 7738d34..7c9c04a 100644
+--- a/SheepShaver/src/Unix/dyngen_precompiled/basic-dyngen-ops.hpp
++++ b/SheepShaver/src/Unix/dyngen_precompiled/basic-dyngen-ops.hpp
+@@ -1,5 +1,5 @@
+ #if defined(__x86_64__)
+-#ifdef __APPLE__
++#if defined(__APPLE__) || defined(USE_BSS_LOWMEM)
+ 	#include "basic-dyngen-ops-x86_64_macos.hpp"
+ #else
+ 	#include "basic-dyngen-ops-x86_64.hpp"
+diff --git a/SheepShaver/src/Unix/dyngen_precompiled/ppc-dyngen-ops-x86_64_macos.hpp b/SheepShaver/src/Unix/dyngen_precompiled/ppc-dyngen-ops-x86_64_macos.hpp
+index 8aaea1c..ef67798 100644
+--- a/SheepShaver/src/Unix/dyngen_precompiled/ppc-dyngen-ops-x86_64_macos.hpp
++++ b/SheepShaver/src/Unix/dyngen_precompiled/ppc-dyngen-ops-x86_64_macos.hpp
+@@ -1,6 +1,26 @@
+ #define ADD_RAX_RCX 0x01,0xc8
+ #define ADD_RDX_RCX 0x01,0xca
+ #define ADD_RAX_RDX 0x01,0xd0
++#ifdef USE_BSS_LOWMEM
++/* Only page zero is relocated, Kernel Data is mapped at its Mac address.
++   Same size and same immediate offsets as the generic variants below: the
++   gKernelData immediate lands in the (never executed) padding. */
++#define TRANS_RAX \
++	0x48,0x3D,0x00,0x30,0x00,0x00,\
++	0x72,0x16,\
++	0xEB,0x1A,\
++	0x90,0x90,0x90,0x90,0x90,0x90,0x90,0x90,0x90,0x90,\
++	0x90,0x90,0x90,0x90,0x90,0x90,0x90,0x90,0x90,0x90,\
++	0x48,0x05,0x00,0x00,0x00,0x00
++
++#define TRANS_RDX \
++	0x48,0x81,0xFA,0x00,0x30,0x00,0x00,\
++	0x72,0x19,\
++	0xEB,0x1E,\
++	0x90,0x90,0x90,0x90,0x90,0x90,0x90,0x90,0x90,0x90,0x90,0x90,\
++	0x90,0x90,0x90,0x90,0x90,0x90,0x90,0x90,0x90,0x90,0x90,\
++	0x48,0x81,0xC2,0x00,0x00,0x00,0x00
++#else
+ #define TRANS_RAX \
+ 	0x48,0x3D,0x00,0x30,0x00,0x00,\
+ 	0x72,0x16,\
+@@ -20,6 +40,7 @@
+ 	0x48,0x81,0xC2,0x00,0x00,0x00,0x00,\
+ 	0xEB,0x07,\
+ 	0x48,0x81,0xC2,0x00,0x00,0x00,0x00
++#endif
+ 
+ #ifdef DYNGEN_IMPL
+ extern uint8 gZeroPage[0x3000], gKernelData[0x2000];
+diff --git a/SheepShaver/src/Unix/dyngen_precompiled/ppc-dyngen-ops.hpp b/SheepShaver/src/Unix/dyngen_precompiled/ppc-dyngen-ops.hpp
+index 5ea317c..191472c 100644
+--- a/SheepShaver/src/Unix/dyngen_precompiled/ppc-dyngen-ops.hpp
++++ b/SheepShaver/src/Unix/dyngen_precompiled/ppc-dyngen-ops.hpp
+@@ -1,5 +1,5 @@
+ #if defined(__x86_64__)
+-#ifdef __APPLE__
++#if defined(__APPLE__) || defined(USE_BSS_LOWMEM)
+ 	#include "ppc-dyngen-ops-x86_64_macos.hpp"
+ #else
+ 	#include "ppc-dyngen-ops-x86_64.hpp"
+diff --git a/SheepShaver/src/Unix/main_unix.cpp b/SheepShaver/src/Unix/main_unix.cpp
+index 9078cbe..2ffdac5 100644
+--- a/SheepShaver/src/Unix/main_unix.cpp
++++ b/SheepShaver/src/Unix/main_unix.cpp
+@@ -273,7 +273,7 @@ uintptr SheepMem::data;						// Top of SheepShaver data (stack like storage)
+ 
+ 
+ // Prototypes
+-#if !(defined(__APPLE__) && defined(__x86_64__)) && !defined(USE_BSS_LOWMEM)
++#if !(defined(__APPLE__) && defined(__x86_64__))
+ static bool kernel_data_init(void);
+ static bool shm_map_address(int kernel_area, uint32 addr);
+ #endif
+@@ -732,10 +732,17 @@ static bool init_sdl()
+ 	assert(sdl_flags != 0);
+ 
+ #ifdef USE_SDL_VIDEO
+-#if REAL_ADDRESSING && defined(__linux__) && !defined(USE_BSS_LOWMEM)
++#if REAL_ADDRESSING && defined(__linux__)
++#ifdef USE_BSS_LOWMEM
++	// Page zero is not mapped, so Wayland works. Ask for it: SDL2 prefers X11, and
++	// so does SDL3 if the compositor lacks fifo-v1.
++	if (getenv("WAYLAND_DISPLAY") && !getenv("SDL_VIDEODRIVER"))
++		setenv("SDL_VIDEODRIVER", "wayland,x11", 0);
++#else
+ 	// Wayland's mmap usage conflicts with fixed low-address mappings; force XWayland.
+ 	if (getenv("WAYLAND_DISPLAY") && !getenv("SDL_VIDEODRIVER"))
+ 		setenv("SDL_VIDEODRIVER", "x11", 0);
++#endif
+ #endif
+ 
+ 	// Don't let SDL block the screensaver
+@@ -1028,7 +1035,7 @@ int main(int argc, char **argv)
+ 		goto quit;
+ 	}
+ 
+-#if !(defined(__APPLE__) && defined(__x86_64__) || defined(MEM_BULK) || defined(USE_BSS_LOWMEM))
++#if !(defined(__APPLE__) && defined(__x86_64__) || defined(MEM_BULK))
+ 	// Create areas for Kernel Data
+ 	if (!kernel_data_init())
+ 		goto quit;
+@@ -1357,7 +1364,7 @@ static void Quit(void)
+ 	exit(0);
+ }
+ 
+-#if !(defined(__APPLE__) && defined(__x86_64__)) && !defined(USE_BSS_LOWMEM)
++#if !(defined(__APPLE__) && defined(__x86_64__))
+ /*
+  *  Initialize Kernel Data segments
+  */
+@@ -1397,7 +1404,7 @@ static bool shm_map_address(int kernel_area, uint32 addr)
+ 	void *kernel_addr = Mac2HostAddr(addr);
+ 	return shmat(kernel_area, kernel_addr, 0) == kernel_addr;
+ }
+-#endif  // !(defined(__APPLE__) && defined(__x86_64__)) && !defined(USE_BSS_LOWMEM)
++#endif  // !(defined(__APPLE__) && defined(__x86_64__))
+ 
+ 
+ /*
+diff --git a/SheepShaver/src/kpx_cpu/src/cpu/vm.hpp b/SheepShaver/src/kpx_cpu/src/cpu/vm.hpp
+index a22af92..a0fb692 100755
+--- a/SheepShaver/src/kpx_cpu/src/cpu/vm.hpp
++++ b/SheepShaver/src/kpx_cpu/src/cpu/vm.hpp
+@@ -213,7 +213,9 @@ static inline uint8 * vm_do_get_real_address(vm_addr_t addr)
+ #ifndef MEM_BULK
+ 	if (a < 0x3000) return &gZeroPage[a];
+ #endif
++#ifndef USE_BSS_LOWMEM
+ 	if ((a & ~0x1fff) == 0x68ffe000 || (a & ~0x1fff) == 0x5fffe000) return &gKernelData[a & 0x1fff];
++#endif
+ #endif
+ 	return (uint8 *)(VMBaseDiff + a);
+ }

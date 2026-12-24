@@ -11,6 +11,10 @@
 #   ./compile x86_64 basilisk2
 # locally hosted macemu source
 #   MACEMU_SOURCE=local ./compile x86_64
+# leave out the second SheepShaver x86_64 binary with the low memory patches (see docker/build/PATCHES.md)
+#   SKIP_LOWMEM_PATCHES=y ./compile x86_64
+# build without running the tests in docker/build/tests
+#   SKIP_TESTS=y ./compile x86_64
 # enter debug shell for the SheepShaver build environment in i386
 #   ./compile i386 debug buildenv-sheepshaver
 
@@ -24,14 +28,26 @@
 	SKIP_VHD="y"
 	SKIP_BINCUE="n"
 	SKIP_NATMEM="y"
+	LOWMEM_SETUP="y" # bundle the dialog for vm.mmap_min_addr / SELinux with SheepShaver
+	LOWMEM_BINARY="n" # bundle a second SheepShaver binary which does not need low memory access
 	SDL="${SDL:-3}"
+	SKIP_LOWMEM_PATCHES="${SKIP_LOWMEM_PATCHES:-n}"
+	case "$SKIP_LOWMEM_PATCHES" in
+		y|n) ;;
+		*) echo "Invalid SKIP_LOWMEM_PATCHES: '$SKIP_LOWMEM_PATCHES' (use y or n)"; exit 1 ;;
+	esac
+	SKIP_TESTS="${SKIP_TESTS:-n}"
+	case "$SKIP_TESTS" in
+		y|n) ;;
+		*) echo "Invalid SKIP_TESTS: '$SKIP_TESTS' (use y or n)"; exit 1 ;;
+	esac
 	MACEMU_SOURCE="${MACEMU_SOURCE:-git}"
 	MACEMU_GIT_ARGS="--depth 1 https://github.com/kanjitalk755/macemu"
 	
 	# must be root to control docker
 	if [ "$USER" != "root" ]
 	then
-		sudo env MACEMU_SOURCE=$MACEMU_SOURCE SDL=$SDL PLATFORM=$PLATFORM "$0" "$@"
+		sudo env MACEMU_SOURCE=$MACEMU_SOURCE SDL=$SDL SKIP_LOWMEM_PATCHES=$SKIP_LOWMEM_PATCHES SKIP_TESTS=$SKIP_TESTS PLATFORM=$PLATFORM "$0" "$@"
 		exit
 	fi
 	
@@ -48,6 +64,7 @@
 			DISTRO="ubuntu:focal"
 			SKIP_VHD="n"
 			SKIP_NATMEM="y"
+			[ "$SKIP_LOWMEM_PATCHES" = "y" ] || LOWMEM_BINARY="y"
 			PACKAGING="linuxdeploy"
 			LXDEPLOY_ARCH="x86_64"
 		;;
@@ -96,6 +113,7 @@
 			LXDEPLOY_ARCH="aarch64"
 			SKIP_VHD="y" # vhd support switches addressing to banks, which may affect performance
 			SKIP_NATMEM="n" # NATMEM is required for sheepshaver on aarch64
+			LOWMEM_SETUP="n"
 		;;
 		*)
 			echo "Invalid build platform specified: ${1}"
@@ -141,6 +159,9 @@
 			--build-arg SKIP_VHD=$SKIP_VHD \
 			--build-arg SDL=$SDL \
 			--build-arg SKIP_NATMEM=$SKIP_NATMEM \
+			--build-arg LOWMEM_SETUP=$LOWMEM_SETUP \
+			--build-arg LOWMEM_BINARY=$LOWMEM_BINARY \
+			--build-arg SKIP_TESTS=$SKIP_TESTS \
 			--build-arg SKIP_BINCUE=$SKIP_BINCUE \
 			--build-arg PACKAGING=$PACKAGING \
 			--build-arg LXDEPLOY_ARCH=$LXDEPLOY_ARCH \
@@ -188,6 +209,9 @@
 			--build-arg SKIP_VHD=$SKIP_VHD \
 			--build-arg SDL=$SDL \
 			--build-arg SKIP_NATMEM=$SKIP_NATMEM \
+			--build-arg LOWMEM_SETUP=$LOWMEM_SETUP \
+			--build-arg LOWMEM_BINARY=$LOWMEM_BINARY \
+			--build-arg SKIP_TESTS=$SKIP_TESTS \
 			--build-arg SKIP_BINCUE=$SKIP_BINCUE \
 			--build-arg PACKAGING=$PACKAGING \
 			--build-arg LXDEPLOY_ARCH=$LXDEPLOY_ARCH \

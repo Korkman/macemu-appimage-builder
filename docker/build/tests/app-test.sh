@@ -26,13 +26,18 @@ unset DISPLAY WAYLAND_DISPLAY MACEMU_MMAP_CHECK MACEMU_MMAP_MODE MACEMU_MMAP_PRO
 export HOME="$T/home"
 mkdir "$HOME"
 
-### the binaries load and start; without a display they stop after printing the version
+### the binaries load and start; without a display they stop in GTK after printing the version.
+# SDL needs its dummy drivers: if SDL fails first, SheepShaver crashes trying to show the error with GTK.
 BINARIES="SheepShaver"
 [ "$LOWMEM_BINARY" = n ] || BINARIES="$BINARIES SheepShaver-lowmem"
 for binary in $BINARIES; do
-	banner=$(cd "$T" && timeout 30 env LD_LIBRARY_PATH="$APPDIR/usr/lib" XDG_CONFIG_HOME="$T/start" \
-		"$APPDIR/usr/bin/$binary" --nogui true < /dev/null 2>&1 | grep -ao -m1 'SheepShaver V[0-9]' || true)
+	status=0
+	(cd "$T" && timeout 30 env LD_LIBRARY_PATH="$APPDIR/usr/lib" XDG_CONFIG_HOME="$T/start" \
+		SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy \
+		"$APPDIR/usr/bin/$binary" --nogui true < /dev/null > "$T/output" 2>&1) || status=$?
+	banner=$(grep -ao -m1 'SheepShaver V[0-9]' "$T/output" || true)
 	result "$binary starts" "SheepShaver V2" "$banner"
+	[ -n "$banner" ] || { echo "  exit status $status, output:"; head -n 30 "$T/output" | sed 's/^/  /'; }
 done
 [ "$LOWMEM_BINARY" = y ] || result "no patched binary" "" "$(ls "$APPDIR/usr/bin" | grep lowmem || true)"
 

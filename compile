@@ -188,12 +188,14 @@
 		fi
 		BUILD=(docker buildx build --builder "$BUILDER" --allow security.insecure)
 		BUILD_DEBUG=(--load --progress=plain)
+		BUILD_NORMAL=()
 	else
 		# podman does not know RUN --security and does not need it.
 		# The docker format is required for the SHELL instruction.
 		sed 's/^RUN --security=insecure /RUN /' docker/Dockerfile > docker/Dockerfile.podman
 		BUILD=(podman build --format docker --file docker/Dockerfile.podman)
 		BUILD_DEBUG=()
+		BUILD_NORMAL=(--jobs 3) # build independent stages at the same time, like docker
 	fi
 	
 	if [ "${2:-}" = "debug" ]
@@ -237,7 +239,7 @@
 		echo "Building stage $TARGET (packaging: $PACKAGING)"
 		sleep 2
 		
-		"${BUILD[@]}" "${BUILD_ARGS[@]}" \
+		"${BUILD[@]}" "${BUILD_NORMAL[@]}" "${BUILD_ARGS[@]}" \
 			--tag macemu-build:$TARGET-$DOCKER_SUFFIX \
 			--target $TARGET \
 			--output=type=local,dest=./output \

@@ -146,7 +146,7 @@ RUN --security=insecure [ "$SDL" != 3 ] || (apt info libpipewire-0.3-dev > /dev/
 	&& apt-get -y --no-install-recommends install libpipewire-0.3-dev \
 	|| apt-get -y --no-install-recommends install libpipewire-0.2-dev)
 # build
-RUN [ "$SDL" != 3 ] || (cmake -S . -B build && cmake --build build)
+RUN [ "$SDL" != 3 ] || (cmake -S . -B build -DSDL_TESTS=OFF && cmake --build build --parallel $(nproc))
 RUN [ "$SDL" != 3 ] || (cmake --install build --prefix /usr/local)
 
 # install SDL2

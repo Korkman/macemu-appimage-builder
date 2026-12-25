@@ -25,7 +25,6 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       build: ${{ steps.check.outputs.build }}
-      macemu_ref: ${{ steps.check.outputs.macemu_ref }}
       sources: ${{ steps.check.outputs.sources }}
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
@@ -50,8 +49,7 @@ jobs:
       platform: ${{ matrix.platform }}
       target_stage: combined # both emulators, so they share the packages and SDL
       runner: ${{ matrix.runner || 'ubuntu-latest' }}
-      macemu_ref: ${{ needs.check.outputs.macemu_ref }}
-      release: true
+      sources: ${{ needs.check.outputs.sources }}
 
   # only runs if all builds succeeded
   release:

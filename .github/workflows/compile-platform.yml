@@ -20,16 +20,11 @@ on:
         required: false
         default: "ubuntu-latest"
         type: string
-      macemu_ref:
-        description: "Branch or tag of the macemu source, empty for the default"
+      sources:
+        description: "Versions to build with (contents of sources.txt), empty for the latest ones"
         required: false
         default: ""
         type: string
-      release:
-        description: "Include the information where to find updates"
-        required: false
-        default: false
-        type: boolean
 
 permissions:
   contents: read
@@ -40,20 +35,19 @@ jobs:
     env:
       PLATFORM: ${{ inputs.platform }}
       TARGET_STAGE: ${{ inputs.target_stage }}
-      MACEMU_REF: ${{ inputs.macemu_ref }}
-      RELEASE: ${{ inputs.release }}
+      SOURCES: ${{ inputs.sources }}
     steps:
       - name: Checkout repo
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
 
       - name: Compile
         run: |
-          update=""
-          if [ "$RELEASE" = true ]; then
-            update="gh-releases-zsync|${GITHUB_REPOSITORY%/*}|${GITHUB_REPOSITORY#*/}|continuous"
-          fi
           podman --version || (sudo apt-get update -q && sudo apt-get install -qy podman)
-          RELEASE_UPDATE_INFO="$update" ./compile "$PLATFORM" "$TARGET_STAGE"
+          if [ -n "$SOURCES" ]; then
+            printf '%s\n' "$SOURCES" > "$RUNNER_TEMP/sources.txt"
+            export INPUTS="$RUNNER_TEMP/sources.txt"
+          fi
+          ./compile "$PLATFORM" "$TARGET_STAGE"
 
       - name: Add platform to the file names
         run: |

@@ -22,5 +22,7 @@ LIBS=-ldl ./configure "${OPTS[@]}"
 # hotfix: remove this obsolete include to support bincue with SDL3
 sed -i 's/#include <SDL_audio.h>//g' /usr/local/src/macemu/BasiliskII/src/bincue.cpp
 
+# the compiler uses this instead of the current time
+export SOURCE_DATE_EPOCH="$(/build/source-date.sh)"
 make -j "$(nproc)"
 strip SheepShaver

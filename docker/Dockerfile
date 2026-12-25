@@ -10,7 +10,19 @@ ENV DEBIAN_FRONTEND='noninteractive'
 RUN echo 'Acquire::Retries "10";' > /etc/apt/apt.conf.d/99retries
 # bullseye security packages moved to the archive (debian/eol:bullseye, i386); no-op on other distros
 RUN if [ -f /etc/apt/sources.list ]; then sed -i 's#http://deb.debian.org/debian-security#http://archive.debian.org/debian-security#' /etc/apt/sources.list; fi
-RUN apt-get update
+# packages as they were at this time (e.g. 20261225T120000Z), empty for the current ones
+ARG SNAPSHOT=""
+RUN if [ -n "$SNAPSHOT" ]; then \
+	sed -i -E \
+		-e "s#http://(archive|security|ports)\.ubuntu\.com/ubuntu(-ports)?/?#https://snapshot.ubuntu.com/ubuntu/$SNAPSHOT/#" \
+		-e "s#^deb http://(archive|deb)\.debian\.org/#deb http://snapshot.debian.org/archive/debian-archive/$SNAPSHOT/#" \
+		/etc/apt/sources.list && \
+	echo 'Acquire::Check-Valid-Until "false";' > /etc/apt/apt.conf.d/50snapshot && \
+	! grep -E '^deb ' /etc/apt/sources.list | grep -v "$SNAPSHOT"; \
+fi
+# The snapshots of Ubuntu need https, but the image has no certificates yet. apt still checks the signatures.
+RUN apt-get -o Acquire::https::Verify-Peer=false update && \
+	apt-get -o Acquire::https::Verify-Peer=false -y --no-install-recommends install ca-certificates
 RUN apt-get -y --no-install-recommends install \
 	# for macemu \
 	git \
@@ -76,8 +88,11 @@ RUN [ "$SKIP_VHD" = y ] || apt-get -y --no-install-recommends install python2 py
 RUN [ "$SKIP_VHD" = y ] || if [ -e /usr/bin/python2 ] && [ ! -e /usr/bin/python ]; then ln -s /usr/bin/python2 /usr/bin/python; fi
 # added for attempting to compile libvhd on Xen arm64:
 RUN [ "$SKIP_VHD" = y ] || apt-get -y --no-install-recommends install libfdt-dev
-# xen 4.12 was the last to ship with blktap2, which contained libvhd
-RUN [ "$SKIP_VHD" = y ] || git clone --depth 1 --branch 'stable-4.12' 'https://xenbits.xen.org/git-http/xen.git' .
+# xen 4.12 was the last to ship with blktap2, which contained libvhd (last commit of stable-4.12)
+RUN [ "$SKIP_VHD" = y ] || (git init -q . && \
+	git remote add origin https://xenbits.xen.org/git-http/xen.git && \
+	git fetch --depth 1 origin efea4bdbd183e1f1e3cbb2b33623680419199542 && \
+	git checkout -q FETCH_HEAD)
 # compile libvhd from Xen
 WORKDIR /usr/local/src/xen/tools
 RUN [ "$SKIP_VHD" = y ] || ./configure
@@ -94,7 +109,20 @@ RUN echo "retry_on_http_error = 429,500,502,503,504" >> /etc/wgetrc
 
 # download linuxdeploy (AppImage builder)
 WORKDIR /usr/local/bin
-RUN [ "$PACKAGING" != "linuxdeploy" ] || wget https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-${LXDEPLOY_ARCH}.AppImage -O linuxdeploy
+# empty: latest version, checksum not checked
+ARG LINUXDEPLOY_URL=""
+ARG LINUXDEPLOY_SHA256=""
+RUN [ "$PACKAGING" != "linuxdeploy" ] || ( \
+	wget "${LINUXDEPLOY_URL:-https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-$LXDEPLOY_ARCH.AppImage}" -O linuxdeploy && \
+	if [ -n "$LINUXDEPLOY_SHA256" ]; then echo "$LINUXDEPLOY_SHA256  linuxdeploy" | sha256sum -c; fi \
+)
+# the runtime is the part of an AppImage which mounts and starts it
+ARG RUNTIME_URL=""
+ARG RUNTIME_SHA256=""
+RUN [ "$PACKAGING" != "linuxdeploy" ] || ( \
+	wget "${RUNTIME_URL:-https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-${LXDEPLOY_ARCH/i386/i686}}" -O /usr/local/share/appimage-runtime && \
+	if [ -n "$RUNTIME_SHA256" ]; then echo "$RUNTIME_SHA256  /usr/local/share/appimage-runtime" | sha256sum -c; fi \
+)
 # extract linuxdeploy to use it without FUSE within build process
 RUN [ "$PACKAGING" != "linuxdeploy" ] || ( \
 	chmod a+x ./linuxdeploy && \
@@ -155,8 +183,9 @@ RUN [ "$SDL" != 3 ] || (cmake --install build --prefix /usr/local)
 
 # download appdir-lint.sh & deps
 WORKDIR /usr/local/bin
-RUN wget https://github.com/AppImage/pkg2appimage/raw/master/appdir-lint.sh -O appdir-lint.sh && chmod a+x appdir-lint.sh
-RUN wget https://github.com/AppImage/pkg2appimage/raw/master/excludelist -O excludelist
+ARG PKG2APPIMAGE_COMMIT="master"
+RUN wget "https://github.com/AppImage/pkg2appimage/raw/$PKG2APPIMAGE_COMMIT/appdir-lint.sh" -O appdir-lint.sh && chmod a+x appdir-lint.sh
+RUN wget "https://github.com/AppImage/pkg2appimage/raw/$PKG2APPIMAGE_COMMIT/excludelist" -O excludelist
 RUN apt-get -y --no-install-recommends install desktop-file-utils libfile-mimeinfo-perl
 
 RUN mkdir /output
@@ -211,7 +240,8 @@ RUN \
 # hotfix: remove this obsolete include to support bincue with SDL3
 RUN sed -i 's/#include <SDL_audio.h>//g' /usr/local/src/macemu/BasiliskII/src/bincue.cpp
 
-RUN make -j $(nproc)
+COPY build/source-date.sh /build/
+RUN SOURCE_DATE_EPOCH="$(/build/source-date.sh)" make -j $(nproc)
 RUN strip BasiliskII
 RUN make install DESTDIR=AppDir
 
@@ -246,11 +276,7 @@ COPY build/apprun-hook-install.sh AppDir/apprun-hooks/10-apprun-hook-install.sh
 COPY build/apprun-hook-clear-clip.sh AppDir/apprun-hooks/20-apprun-hook-clear-clip.sh
 COPY build/apprun-hook-key-reset.sh AppDir/apprun-hooks/25-apprun-hook-key-reset.sh
 COPY build/apprun-hook-pause.sh AppDir/apprun-hooks/30-apprun-hook-pause.sh
-# lets AppImage tools find updates (releases only). Not named UPDATE_INFORMATION: linuxdeploy reads that too and fails if it is empty
-ARG RELEASE_UPDATE_INFO=""
-ARG LXDEPLOY_ARCH=""
-RUN [ "$PACKAGING" != "linuxdeploy" ] || \
-	env ${RELEASE_UPDATE_INFO:+"LDAI_UPDATE_INFORMATION=$RELEASE_UPDATE_INFO|BasiliskII-$LXDEPLOY_ARCH.AppImage.zsync"} linuxdeploy \
+RUN [ "$PACKAGING" != "linuxdeploy" ] || linuxdeploy \
 	--appdir AppDir \
 	--desktop-file=/build/BasiliskII.desktop \
 	--icon-file=/build/BasiliskII.png \
@@ -268,13 +294,15 @@ RUN [ "$PACKAGING" != "linuxdeploy" ] || \
 	--library /usr/lib/$(</ARCHDIR)gtk-2.0/modules/libferret.so \
 	--library /usr/lib/$(</ARCHDIR)gtk-2.0/modules/libgail.so \
 	--library /usr/lib/$(</ARCHDIR)gvfs/libgvfscommon.so \
-	--output appimage \
 	2>&1 | tee /tmp/linuxdeploy-BasiliskII \
 ;
-# simplify name, copy and lint
+# pack, copy and lint. Not named UPDATE_INFORMATION: linuxdeploy reads that too and fails if it is empty
+ARG RELEASE_UPDATE_INFO=""
+ARG LXDEPLOY_ARCH=""
+COPY build/pack-appimage.sh /build/
 RUN [ "$PACKAGING" != "linuxdeploy" ] || ( \
 	echo "Packaging with linuxdeploy" && \
-	mv BasiliskII-*.AppImage BasiliskII.AppImage && \
+	RELEASE_UPDATE_INFO="$RELEASE_UPDATE_INFO" LXDEPLOY_ARCH="$LXDEPLOY_ARCH" /build/pack-appimage.sh BasiliskII && \
 	cp ./*.AppImage /output/ && \
 	./BasiliskII.AppImage --appimage-extract > /dev/null && \
 	appdir-lint.sh squashfs-root && \
@@ -290,7 +318,7 @@ ARG SKIP_VHD="n"
 ARG SKIP_BINCUE="n"
 ARG SKIP_NATMEM="y"
 ARG SDL="2"
-COPY build/compile-sheepshaver.sh /build/
+COPY build/source-date.sh build/compile-sheepshaver.sh /build/
 RUN LOWMEM_REDIRECT=y /build/compile-sheepshaver.sh
 RUN mkdir /lowmem && cp SheepShaver/src/Unix/SheepShaver /lowmem/SheepShaver-lowmem
 ARG SKIP_TESTS="n"
@@ -314,7 +342,7 @@ ARG PACKAGING="linuxdeploy"
 ARG SDL="2"
 
 # compile SheepShaver
-COPY build/compile-sheepshaver.sh /build/
+COPY build/source-date.sh build/compile-sheepshaver.sh /build/
 RUN /build/compile-sheepshaver.sh
 WORKDIR /usr/local/src/macemu/SheepShaver/src/Unix
 RUN make install DESTDIR=AppDir
@@ -363,11 +391,7 @@ RUN if [ "$LOWMEM_SETUP" = n ]; then cp /build/apprun-hook-mmap-compat.sh AppDir
 # linuxdeploy also bundles libraries for executables which are already there.
 COPY --from=sheepshaver-lowmem /lowmem/ /lowmem/
 RUN mkdir -p AppDir/usr/bin && cp -r /lowmem/. AppDir/usr/bin/
-# lets AppImage tools find updates (releases only). Not named UPDATE_INFORMATION: linuxdeploy reads that too and fails if it is empty
-ARG RELEASE_UPDATE_INFO=""
-ARG LXDEPLOY_ARCH=""
-RUN [ "$PACKAGING" != "linuxdeploy" ] || \
-	env ${RELEASE_UPDATE_INFO:+"LDAI_UPDATE_INFORMATION=$RELEASE_UPDATE_INFO|SheepShaver-$LXDEPLOY_ARCH.AppImage.zsync"} linuxdeploy \
+RUN [ "$PACKAGING" != "linuxdeploy" ] || linuxdeploy \
 	--appdir AppDir \
 	--desktop-file=/build/SheepShaver.desktop \
 	--icon-file=/build/SheepShaver.png \
@@ -386,13 +410,15 @@ RUN [ "$PACKAGING" != "linuxdeploy" ] || \
 	--library /usr/lib/$(</ARCHDIR)gtk-2.0/modules/libferret.so \
 	--library /usr/lib/$(</ARCHDIR)gtk-2.0/modules/libgail.so \
 	--library /usr/lib/$(</ARCHDIR)gvfs/libgvfscommon.so \
-	--output appimage \
 	2>&1 | tee /tmp/linuxdeploy-SheepShaver \
 ;
-# simplify name, copy and lint
+# pack, copy and lint. Not named UPDATE_INFORMATION: linuxdeploy reads that too and fails if it is empty
+ARG RELEASE_UPDATE_INFO=""
+ARG LXDEPLOY_ARCH=""
+COPY build/pack-appimage.sh /build/
 RUN [ "$PACKAGING" != "linuxdeploy" ] || ( \
 	echo "Packaging with linuxdeploy" && \
-	mv SheepShaver-*.AppImage SheepShaver.AppImage && \
+	RELEASE_UPDATE_INFO="$RELEASE_UPDATE_INFO" LXDEPLOY_ARCH="$LXDEPLOY_ARCH" /build/pack-appimage.sh SheepShaver && \
 	cp ./*.AppImage /output/ && \
 	./SheepShaver.AppImage --appimage-extract > /dev/null && \
 	appdir-lint.sh squashfs-root \

@@ -17,6 +17,8 @@
 #   SKIP_LOWMEM_BINARY=y ./compile x86_64
 # build without running the tests in docker/build/tests
 #   SKIP_TESTS=y ./compile x86_64
+# repeat the build of a release: use the versions listed in its sources.txt (see BUILD.md)
+#   INPUTS=sources.txt ./compile x86_64
 # enter debug shell for the SheepShaver build environment in i386
 #   ./compile i386 debug buildenv-sheepshaver
 
@@ -24,7 +26,7 @@
 	set -eu
 	set -o pipefail
 	
-	PLATFORM=${1:-}
+	PLATFORM=${1:-x86_64}
 	LXDEPLOY_ARCH=""
 	PACKAGING="none"
 	SKIP_VHD="y"
@@ -43,10 +45,22 @@
 		y|n) ;;
 		*) echo "Invalid SKIP_TESTS: '$SKIP_TESTS' (use y or n)"; exit 1 ;;
 	esac
+	# versions to use instead of the latest ones, from docker/resolve-inputs.sh or the sources.txt of a release
+	INPUTS="${INPUTS:-}"
+	if [ "$INPUTS" != "" ]
+	then
+		[ -r "$INPUTS" ] || { echo "Cannot read '$INPUTS'"; exit 1; }
+		INPUTS=$(realpath "$INPUTS")
+	fi
+	input() {
+		[ "$INPUTS" = "" ] || sed -n "s/^$1=//p" "$INPUTS"
+	}
 	MACEMU_SOURCE="${MACEMU_SOURCE:-git}"
-	RELEASE_UPDATE_INFO="${RELEASE_UPDATE_INFO:-}" # set by the release workflow, without the file name
-	MACEMU_REPO="${MACEMU_REPO:-https://github.com/Korkman/macemu}"
-	MACEMU_REF="${MACEMU_REF:-appimage}"
+	RELEASE_UPDATE_INFO="$(input UPDATE_INFO)" # where to find updates, without the file name
+	MACEMU_REPO_INPUT="$(input MACEMU_REPO)"
+	MACEMU_REF_INPUT="$(input MACEMU_REF)"
+	MACEMU_REPO="${MACEMU_REPO_INPUT:-${MACEMU_REPO:-https://github.com/Korkman/macemu}}"
+	MACEMU_REF="${MACEMU_REF_INPUT:-${MACEMU_REF:-appimage}}"
 	MACEMU_GIT_ARGS="--depth 1 --branch $MACEMU_REF $MACEMU_REPO"
 	
 	SELF=$(readlink -f "$0")
@@ -55,7 +69,7 @@
 	cd "$HERE"
 
 	case "${PLATFORM}" in
-		""|"x86_64")
+		"x86_64")
 			echo "Building x86_64"
 			DOCKER_SUFFIX="x86_64"
 			DOCKER_PLATFORM="linux/x86-64"
@@ -118,7 +132,16 @@
 		;;
 	esac
 	
-	echo "$(git config --get remote.origin.url) @ $(git log -1 --format="%ad") ($(git rev-parse --short HEAD))" > docker/build/version-macemu-appimage-builder
+	BASE_IMAGE="$(input "BASE_IMAGE_$PLATFORM")"
+	DISTRO="${BASE_IMAGE:-$DISTRO}"
+	BUILDER_COMMIT="$(input BUILDER_COMMIT)"
+	if [ "$BUILDER_COMMIT" != "" ] && { [ "$BUILDER_COMMIT" != "$(git rev-parse HEAD)" ] || ! git diff --quiet HEAD -- compile docker; }
+	then
+		echo "WARNING: the result will differ, because this is not the unchanged commit $BUILDER_COMMIT of this repository"
+	fi
+	BUILDER_REPO="$(input BUILDER_REPO)"
+	
+	echo "${BUILDER_REPO:-$(git config --get remote.origin.url)} @ $(git log -1 --format="%ad") ($(git rev-parse --short HEAD))" > docker/build/version-macemu-appimage-builder
 	
 	# podman caches the download of the macemu source. Passing the commit repeats it when the source has changed.
 	MACEMU_COMMIT=""
@@ -130,6 +153,12 @@
 			echo "Cannot find '$MACEMU_REF' in $MACEMU_REPO"
 			exit 1
 		fi
+		MACEMU_COMMIT_INPUT="$(input MACEMU_COMMIT)"
+		if [ "${MACEMU_COMMIT_INPUT:-$MACEMU_COMMIT}" != "$MACEMU_COMMIT" ]
+		then
+			echo "'$MACEMU_REF' in $MACEMU_REPO is $MACEMU_COMMIT, but should be $MACEMU_COMMIT_INPUT"
+			exit 1
+		fi
 		echo "macemu source: $MACEMU_REPO $MACEMU_REF ($MACEMU_COMMIT)"
 	fi
 	
@@ -139,10 +168,18 @@
 	
 	touch ./compile.log
 	
+	PKG2APPIMAGE_COMMIT="$(input PKG2APPIMAGE_COMMIT)"
+	PKG2APPIMAGE_COMMIT="${PKG2APPIMAGE_COMMIT:-master}"
 	BUILD_ARGS=(
 		--format docker # required for the SHELL instruction
 		--platform "$DOCKER_PLATFORM"
 		--build-arg "DISTRO=$DISTRO"
+		--build-arg "SNAPSHOT=$(input SNAPSHOT)"
+		--build-arg "LINUXDEPLOY_URL=$(input "LINUXDEPLOY_${PLATFORM}_URL")"
+		--build-arg "LINUXDEPLOY_SHA256=$(input "LINUXDEPLOY_${PLATFORM}_SHA256")"
+		--build-arg "RUNTIME_URL=$(input "RUNTIME_${PLATFORM}_URL")"
+		--build-arg "RUNTIME_SHA256=$(input "RUNTIME_${PLATFORM}_SHA256")"
+		--build-arg "PKG2APPIMAGE_COMMIT=$PKG2APPIMAGE_COMMIT"
 		--build-arg "SKIP_VHD=$SKIP_VHD"
 		--build-arg "SDL=$SDL"
 		--build-arg "SKIP_NATMEM=$SKIP_NATMEM"

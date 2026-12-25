@@ -1,9 +1,9 @@
 #! /bin/bash
 # Used by workflows/release.yml.
-#   release.sh check              decides whether a new release is needed. Writes the outputs "build",
-#                                 "macemu_ref" and "sources" to $GITHUB_OUTPUT, or prints them.
+#   release.sh check              decides whether a new release is needed. Writes the outputs "build"
+#                                 and "sources" to $GITHUB_OUTPUT, or prints them.
 #   release.sh notes NEW [ OLD ]  prints the release notes for the sources.txt NEW, compared to the previous one
-# sources.txt is attached to the release and records what it was built from.
+# sources.txt is attached to the release and records what it was built from. compile can repeat the build with it.
 # Reads FORCE=true (release even if nothing changed) and GITHUB_TOKEN (optional) from the environment.
 set -euo pipefail
 
@@ -34,9 +34,11 @@ check() {
 		MACEMU_REF=$ref
 		MACEMU_COMMIT=$commit
 		UPSTREAM_COMMIT=$upstream
+		BUILDER_REPO=https://github.com/$REPO
 		BUILDER_COMMIT=$(git rev-parse HEAD)
 		BUILD_KEY=$key
 		SDL_VERSION=$sdl
+		UPDATE_INFO=gh-releases-zsync|${REPO%/*}|${REPO#*/}|continuous
 	SOURCES
 	curl -fsSL -o "$tmp/old" "https://github.com/$REPO/releases/download/continuous/sources.txt" || : > "$tmp/old"
 	build=true
@@ -44,9 +46,12 @@ check() {
 		build=false
 	fi
 	echo "release needed: $build" >&2
+	# all platforms are built with the versions which are the latest ones now
+	if [ "$build" = true ]; then
+		docker/resolve-inputs.sh >> "$tmp/new"
+	fi
 	{
 		echo "build=$build"
-		echo "macemu_ref=$ref"
 		echo "sources<<END_OF_SOURCES"
 		cat "$tmp/new"
 		echo "END_OF_SOURCES"
@@ -88,6 +93,8 @@ notes() {
 		fi
 	fi
 	cat <<-NOTES
+
+		\`sources.txt\` lists the exact versions of everything used in the build. [Repeating the build](https://github.com/$REPO/blob/$builder/BUILD.md#repeating-the-build-of-a-release) with it results in identical AppImages.
 
 		### Checking a download
 		\`SHA256SUMS\` contains the checksums. The AppImages and \`sources.txt\`, which lists the exact source versions, also have a signed attestation, which shows that they were built by this repository on GitHub. Check them with the [GitHub CLI](https://cli.github.com/):

@@ -66,7 +66,28 @@ MACEMU_SOURCE=local ./compile x86_64
 ### Releases
 The workflow [release.yml](.github/workflows/release.yml) checks daily whether the emulator source or the files which affect the build have changed. If so, it builds all platforms and publishes them together as the release `continuous`. If one build fails, nothing is published and the next run tries again.
 
-The file `sources.txt` in the release records what it was built from, and the check compares with it. Updated packages of the base distributions do not start a build. To include them, start the workflow by hand with "force". "Manual compile platform" builds a single platform without publishing it, the result is attached to the workflow run.
+All platforms of a release are built with the same fixed versions. The file `sources.txt` in the release lists them, and the check compares with it. Updated packages of the base distributions do not start a build. To include them, start the workflow by hand with "force". "Manual compile platform" builds a single platform without publishing it, the result is attached to the workflow run.
+
+### Repeating the build of a release
+A build is repeatable: the same versions result in identical AppImages. So anyone can check that a release was built from the sources it names. Download `sources.txt` from the release, then:
+```
+git checkout $(sed -n 's/^BUILDER_COMMIT=//p' sources.txt)
+INPUTS=sources.txt ./compile x86_64
+sha256sum output/*.AppImage
+```
+Compare the result with `SHA256SUMS` of the release. The files there have the platform in their name.
+
+Some versions are always the same and are changed by a commit in this repository:
+- SDL, libdecor and Xen (for libvhd), in the [Dockerfile](docker/Dockerfile)
+
+Others are the latest ones in a normal build. For a release, the workflow looks them up once with [resolve-inputs.sh](docker/resolve-inputs.sh) and writes them to `sources.txt`:
+- the macemu source (a tag and its commit)
+- the base images of the platforms (digest)
+- the packages of the distributions (date of a snapshot from [snapshot.ubuntu.com](https://snapshot.ubuntu.com/) or [snapshot.debian.org](https://snapshot.debian.org/))
+- linuxdeploy and the AppImage runtime (latest release with a date, and its checksum). A normal build uses their "continuous" versions.
+- the script which checks the AppImage directory (pkg2appimage, commit)
+
+The build uses the time of the macemu commit as the current time, also for the files in the AppImage. The build date shown by the emulators is therefore the date of their source.
 
 ### Tests
 SheepShaver builds end with a few automated tests from [docker/build/tests](docker/build/tests). If one fails, the build stops without producing output, and the build log contains lines starting with `FAILED`.

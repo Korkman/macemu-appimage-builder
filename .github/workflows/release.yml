@@ -42,14 +42,13 @@ jobs:
       fail-fast: false
       matrix:
         platform: [x86_64, i386, aarch64]
-        target_stage: [sheepshaver, basilisk2]
         include:
           - platform: aarch64
             runner: ubuntu-24.04-arm
     uses: ./.github/workflows/compile-platform.yml
     with:
       platform: ${{ matrix.platform }}
-      target_stage: ${{ matrix.target_stage }}
+      target_stage: combined # both emulators, so they share the packages and SDL
       runner: ${{ matrix.runner || 'ubuntu-latest' }}
       macemu_ref: ${{ needs.check.outputs.macemu_ref }}
       release: true

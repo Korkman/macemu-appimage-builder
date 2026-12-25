@@ -63,6 +63,11 @@ sudo MACEMU_REPO=https://github.com/kanjitalk755/macemu MACEMU_REF=master SKIP_L
 sudo MACEMU_SOURCE=local ./compile x86_64
 ```
 
+### Releases
+The workflow [release.yml](.github/workflows/release.yml) checks daily whether the emulator source or the files which affect the build have changed. If so, it builds all platforms and publishes them together as the release `continuous`. If one build fails, nothing is published and the next run tries again.
+
+The file `sources.txt` in the release records what it was built from, and the check compares with it. Updated packages of the base distributions do not start a build. To include them, start the workflow by hand with "force". "Manual compile platform" builds a single platform without publishing it, the result is attached to the workflow run.
+
 ### Tests
 SheepShaver builds end with a few automated tests from [docker/build/tests](docker/build/tests). If one fails, the build stops without producing output, and the build log contains lines starting with `FAILED`.
 

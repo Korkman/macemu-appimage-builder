@@ -245,7 +245,11 @@ COPY build/apprun-hook-install.sh AppDir/apprun-hooks/10-apprun-hook-install.sh
 COPY build/apprun-hook-clear-clip.sh AppDir/apprun-hooks/20-apprun-hook-clear-clip.sh
 COPY build/apprun-hook-key-reset.sh AppDir/apprun-hooks/25-apprun-hook-key-reset.sh
 COPY build/apprun-hook-pause.sh AppDir/apprun-hooks/30-apprun-hook-pause.sh
-RUN [ "$PACKAGING" != "linuxdeploy" ] || linuxdeploy \
+# lets AppImage tools find updates (releases only). Not named UPDATE_INFORMATION: linuxdeploy reads that too and fails if it is empty
+ARG RELEASE_UPDATE_INFO=""
+ARG LXDEPLOY_ARCH=""
+RUN [ "$PACKAGING" != "linuxdeploy" ] || \
+	env ${RELEASE_UPDATE_INFO:+"LDAI_UPDATE_INFORMATION=$RELEASE_UPDATE_INFO|BasiliskII-$LXDEPLOY_ARCH.AppImage.zsync"} linuxdeploy \
 	--appdir AppDir \
 	--desktop-file=/build/BasiliskII.desktop \
 	--icon-file=/build/BasiliskII.png \
@@ -358,7 +362,11 @@ RUN if [ "$LOWMEM_SETUP" = n ]; then cp /build/apprun-hook-mmap-compat.sh AppDir
 # linuxdeploy also bundles libraries for executables which are already there.
 COPY --from=sheepshaver-lowmem /lowmem/ /lowmem/
 RUN mkdir -p AppDir/usr/bin && cp -r /lowmem/. AppDir/usr/bin/
-RUN [ "$PACKAGING" != "linuxdeploy" ] || linuxdeploy \
+# lets AppImage tools find updates (releases only). Not named UPDATE_INFORMATION: linuxdeploy reads that too and fails if it is empty
+ARG RELEASE_UPDATE_INFO=""
+ARG LXDEPLOY_ARCH=""
+RUN [ "$PACKAGING" != "linuxdeploy" ] || \
+	env ${RELEASE_UPDATE_INFO:+"LDAI_UPDATE_INFORMATION=$RELEASE_UPDATE_INFO|SheepShaver-$LXDEPLOY_ARCH.AppImage.zsync"} linuxdeploy \
 	--appdir AppDir \
 	--desktop-file=/build/SheepShaver.desktop \
 	--icon-file=/build/SheepShaver.png \

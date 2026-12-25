@@ -44,6 +44,7 @@
 		*) echo "Invalid SKIP_TESTS: '$SKIP_TESTS' (use y or n)"; exit 1 ;;
 	esac
 	MACEMU_SOURCE="${MACEMU_SOURCE:-git}"
+	RELEASE_UPDATE_INFO="${RELEASE_UPDATE_INFO:-}" # set by the release workflow, without the file name
 	MACEMU_REPO="${MACEMU_REPO:-https://github.com/Korkman/macemu}"
 	MACEMU_REF="${MACEMU_REF:-appimage}"
 	MACEMU_GIT_ARGS="--depth 1 --branch $MACEMU_REF $MACEMU_REPO"
@@ -51,7 +52,7 @@
 	# must be root to control docker
 	if [ "$USER" != "root" ]
 	then
-		sudo env MACEMU_SOURCE=$MACEMU_SOURCE MACEMU_REPO="$MACEMU_REPO" MACEMU_REF="$MACEMU_REF" SDL=$SDL SKIP_LOWMEM_BINARY=$SKIP_LOWMEM_BINARY SKIP_TESTS=$SKIP_TESTS PLATFORM=$PLATFORM "$0" "$@"
+		sudo env RELEASE_UPDATE_INFO="$RELEASE_UPDATE_INFO" MACEMU_SOURCE=$MACEMU_SOURCE MACEMU_REPO="$MACEMU_REPO" MACEMU_REF="$MACEMU_REF" SDL=$SDL SKIP_LOWMEM_BINARY=$SKIP_LOWMEM_BINARY SKIP_TESTS=$SKIP_TESTS PLATFORM=$PLATFORM "$0" "$@"
 		exit
 	fi
 	
@@ -181,6 +182,7 @@
 			--build-arg SKIP_BINCUE=$SKIP_BINCUE \
 			--build-arg PACKAGING=$PACKAGING \
 			--build-arg LXDEPLOY_ARCH=$LXDEPLOY_ARCH \
+			--build-arg "RELEASE_UPDATE_INFO=$RELEASE_UPDATE_INFO" \
 			--build-arg "MACEMU_SOURCE=$MACEMU_SOURCE" \
 			--build-arg "MACEMU_GIT_ARGS=$MACEMU_GIT_ARGS" \
 			--build-arg "MACEMU_COMMIT=$MACEMU_COMMIT" \
@@ -232,6 +234,7 @@
 			--build-arg SKIP_BINCUE=$SKIP_BINCUE \
 			--build-arg PACKAGING=$PACKAGING \
 			--build-arg LXDEPLOY_ARCH=$LXDEPLOY_ARCH \
+			--build-arg "RELEASE_UPDATE_INFO=$RELEASE_UPDATE_INFO" \
 			--build-arg "MACEMU_SOURCE=$MACEMU_SOURCE" \
 			--build-arg "MACEMU_GIT_ARGS=$MACEMU_GIT_ARGS" \
 			--build-arg "MACEMU_COMMIT=$MACEMU_COMMIT" \

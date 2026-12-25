@@ -20,6 +20,13 @@ jobs:
           NEW_RELEASE_NAME=${{ github.event.inputs.new_release_name }}
           echo "NEW_RELEASE_NAME=${NEW_RELEASE_NAME:-$(date +%Y-%m-%d)}" >> $GITHUB_ENV
         
+      # The snapshot has the files of the continuous release, so its tag must point to the same commit
+      - name: Find commit of the continuous release
+        run: |
+          commit=$(git ls-remote origin refs/tags/continuous | cut -f1)
+          [ -n "$commit" ]
+          echo "CONTINUOUS_COMMIT=$commit" >> $GITHUB_ENV
+
       - name: Refresh tag (delete and create)
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
         with:
@@ -38,7 +45,7 @@ jobs:
               owner: context.repo.owner,
               repo: context.repo.repo,
               ref: "refs/tags/${{ env.NEW_RELEASE_NAME }}",
-              sha: context.sha
+              sha: "${{ env.CONTINUOUS_COMMIT }}"
             })
         
       - name: Download continuous release assets
@@ -46,7 +53,7 @@ jobs:
         with:
           repo: ${{ github.repository }}
           version: 'tags/continuous'
-          file: ".*\\.AppImage"
+          file: "^(.*\\.AppImage|SHA256SUMS|sources\\.txt)$"
           target: "./"
           regex: true
       
@@ -63,5 +70,4 @@ jobs:
           bodyFile: .github/SNAPSHOTRELEASE.md
           allowUpdates: true
           artifactErrorsFailBuild: true
-          artifacts: "*.AppImage"
-          artifactContentType: application/vnd.appimage
+          artifacts: "*.AppImage,SHA256SUMS,sources.txt"

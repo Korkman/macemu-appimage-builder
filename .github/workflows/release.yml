@@ -1,0 +1,108 @@
+name: Release
+
+# Builds all AppImages and publishes them together as the release "continuous".
+# Only runs the builds if the source or this repository's build files changed since the last release.
+
+on:
+  schedule:
+    # daily, one hour after Korkman/macemu syncs with upstream
+    - cron:  '17 5 * * *'
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Build and release even if nothing changed"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.check.outputs.build }}
+      macemu_ref: ${{ steps.check.outputs.macemu_ref }}
+      sources: ${{ steps.check.outputs.sources }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+      - id: check
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          FORCE: ${{ inputs.force }}
+        run: .github/release.sh check
+
+  build:
+    needs: check
+    if: needs.check.outputs.build == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [x86_64, i386, aarch64]
+        target_stage: [sheepshaver, basilisk2]
+        include:
+          - platform: aarch64
+            runner: ubuntu-24.04-arm
+    uses: ./.github/workflows/compile-platform.yml
+    with:
+      platform: ${{ matrix.platform }}
+      target_stage: ${{ matrix.target_stage }}
+      runner: ${{ matrix.runner || 'ubuntu-latest' }}
+      macemu_ref: ${{ needs.check.outputs.macemu_ref }}
+      release: true
+
+  # only runs if all builds succeeded
+  release:
+    needs: [check, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write         # release and tag
+      id-token: write         # sign the attestations
+      attestations: write     # store the attestations
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SOURCES: ${{ needs.check.outputs.sources }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+
+      - name: Download AppImages
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          path: dist
+          pattern: macemu-*
+          merge-multiple: true
+
+      - name: Check files and create checksums
+        run: |
+          sudo apt-get update -q && sudo apt-get install -qy zsync
+          cd dist
+          for app in SheepShaver BasiliskII; do
+            for platform in x86_64 i386 aarch64; do
+              file="$app-$platform.AppImage"
+              readelf -p .upd_info "$file" | grep -F "|continuous|$file.zsync"
+              # for updates in place, which only download the changed parts
+              zsyncmake -u "$file" -o "$file.zsync" "$file"
+            done
+          done
+          sha256sum *.AppImage | tee SHA256SUMS
+          printf '%s\n' "$SOURCES" | tee sources.txt
+
+      - name: Attest build provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
+        with:
+          subject-path: dist/*.AppImage
+
+      - name: Publish
+        run: |
+          gh release view continuous --json tagName > /dev/null 2>&1 || \
+            gh release create continuous --target "$GITHUB_SHA" --title "Continuous release" --notes ""
+          gh release download continuous --pattern sources.txt --output old-sources.txt || touch old-sources.txt
+          .github/release.sh notes dist/sources.txt old-sources.txt > notes.md
+          gh release upload continuous --clobber dist/*.AppImage dist/*.zsync dist/SHA256SUMS
+          gh api --silent -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/continuous" -f sha="$GITHUB_SHA" -F force=true
+          gh release edit continuous --title "Continuous release" --notes-file notes.md
+          # Last, because the check compares with it: if something above fails, the next run tries again
+          gh release upload continuous --clobber dist/sources.txt

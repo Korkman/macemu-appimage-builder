@@ -18,4 +18,5 @@ jobs:
     with:
       platform: ${{ github.event.inputs.platform }}
       target_stage: ${{ github.event.inputs.target_stage }}
+      runner: ${{ github.event.inputs.platform == 'aarch64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
       

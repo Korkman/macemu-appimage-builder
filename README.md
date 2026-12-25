@@ -1,18 +1,12 @@
 # macemu-appimage-builder
 
-[![SheepShaver i386](https://github.com/Korkman/macemu-appimage-builder/actions/workflows/SheepShaver%20i386.yml/badge.svg)](https://github.com/Korkman/macemu-appimage-builder/actions/workflows/SheepShaver%20i386.yml)
-[![SheepShaver x86_64](https://github.com/Korkman/macemu-appimage-builder/actions/workflows/SheepShaver%20x86_64.yml/badge.svg)](https://github.com/Korkman/macemu-appimage-builder/actions/workflows/SheepShaver%20x86_64.yml)
-[![SheepShaver aarch64](https://github.com/Korkman/macemu-appimage-builder/actions/workflows/SheepShaver%20aarch64.yml/badge.svg)](https://github.com/Korkman/macemu-appimage-builder/actions/workflows/SheepShaver%20aarch64.yml)
-
-[![BasiliskII i386](https://github.com/Korkman/macemu-appimage-builder/actions/workflows/BasiliskII%20i386.yml/badge.svg)](https://github.com/Korkman/macemu-appimage-builder/actions/workflows/BasiliskII%20i386.yml)
-[![BasiliskII x86_64](https://github.com/Korkman/macemu-appimage-builder/actions/workflows/BasiliskII%20x86_64.yml/badge.svg)](https://github.com/Korkman/macemu-appimage-builder/actions/workflows/BasiliskII%20x86_64.yml)
-[![BasiliskII aarch64](https://github.com/Korkman/macemu-appimage-builder/actions/workflows/BasiliskII%20aarch64.yml/badge.svg)](https://github.com/Korkman/macemu-appimage-builder/actions/workflows/BasiliskII%20aarch64.yml)
+[![Release](https://github.com/Korkman/macemu-appimage-builder/actions/workflows/release.yml/badge.svg)](https://github.com/Korkman/macemu-appimage-builder/actions/workflows/release.yml)
 
 Builds the popular classic Macintosh emulators BasiliskII (68k Macs) and SheepShaver (PowerPC Macs)
 from source ([kanjitalk755's repo](https://github.com/kanjitalk755/macemu) with [a few changes](docker/build/PATCHES.md)) for 32-/64-bit x86 and 64-bit ARM Linux and creates AppImages which run instantly on many Linux desktops.
 
 ## Usage
-Download the [latest builds](https://github.com/Korkman/macemu-appimage-builder/releases).
+Download the [latest builds](https://github.com/Korkman/macemu-appimage-builder/releases). The continuous release is updated within about a day when the emulators or this repository change. Its page lists the versions it was built from.
 
 ### Marking the downloaded files executable
 Using the SheepShaver AppImage file as an example, either use your preferred file manager or a terminal to mark it executable:
@@ -66,6 +60,17 @@ to your .sheepshaver_prefs / .basilisk_ii_prefs is highly recommended so the set
 Multiple installations are possible, see [AppImage portable mode](https://docs.appimage.org/user-guide/portable-mode.html). The menu item installers will create and update only one instance, though, to keep things simple for users who move their single installation around and want to update the menu items. Copying and editing the menu item files is easy. Explore:
 ```
 $HOME/.local/share/applications/com.github.korkman.macemu.SheepShaver.desktop
+```
+
+### Updating
+Replace the AppImage with the new one, your settings are kept. If you used the integrated installer, run the new AppImage with `--install` again.
+
+[Gear Lever](https://flathub.org/apps/it.mijorus.gearlever), AppImageLauncher and [AppImageUpdate](https://github.com/AppImageCommunity/AppImageUpdate) can also update the AppImages in place and only download the parts which changed. They always update to the continuous release, also from a snapshot. This works for AppImages downloaded after this feature was added, not for older ones.
+
+### Checking a download (optional)
+`SHA256SUMS` in each release contains the checksums. The AppImages also have signed attestations, which show that they were built by this repository on GitHub. Check them with the [GitHub CLI](https://cli.github.com/):
+```
+gh attestation verify SheepShaver-x86_64.AppImage -R Korkman/macemu-appimage-builder
 ```
 
 ### CLI help and version information

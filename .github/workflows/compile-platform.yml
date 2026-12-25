@@ -1,6 +1,7 @@
 name: Compile platform
 
-# Controls when the workflow will run
+# Builds AppImages and stores them as an artifact. release.yml publishes them.
+
 on:
   workflow_call: # Allow reuse of this workflow
     inputs:
@@ -19,85 +20,51 @@ on:
         required: false
         default: "ubuntu-latest"
         type: string
+      macemu_ref:
+        description: "Branch or tag of the macemu source, empty for the default"
+        required: false
+        default: ""
+        type: string
+      release:
+        description: "Include the information where to find updates"
+        required: false
+        default: false
+        type: boolean
 
-# A workflow run is made up of one or more jobs that can run sequentially or in parallel
+permissions:
+  contents: read
+
 jobs:
-  # This workflow contains a single job called "build"
   build:
-    # The type of runner that the job will run on
     runs-on: ${{ inputs.runner }}
-
-    # Steps represent a sequence of tasks that will be executed as part of the job
+    env:
+      PLATFORM: ${{ inputs.platform }}
+      TARGET_STAGE: ${{ inputs.target_stage }}
+      MACEMU_REF: ${{ inputs.macemu_ref }}
+      RELEASE: ${{ inputs.release }}
     steps:
-      # Checks-out your repository under $GITHUB_WORKSPACE, so your job can access it
       - name: Checkout repo
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
-      
+
       - name: Compile
-        run: sudo ./compile ${{ inputs.platform }} ${{ inputs.target_stage }}
-      
-      - name: Make nice directory name
-        run: mv output macemu
-        
-      - name: Create tar.gz
-        run: tar -czvf macemu-${{ inputs.platform }}-${{ inputs.target_stage }}.tar.gz macemu
-      
+        run: |
+          update=""
+          if [ "$RELEASE" = true ]; then
+            update="gh-releases-zsync|${GITHUB_REPOSITORY%/*}|${GITHUB_REPOSITORY#*/}|continuous"
+          fi
+          sudo MACEMU_REF="$MACEMU_REF" RELEASE_UPDATE_INFO="$update" ./compile "$PLATFORM" "$TARGET_STAGE"
+
+      - name: Add platform to the file names
+        run: |
+          mkdir dist
+          for app in SheepShaver BasiliskII; do
+            if [ -e "output/$app.AppImage" ]; then
+              mv "output/$app.AppImage" "dist/$app-$PLATFORM.AppImage"
+            fi
+          done
+
       - name: Save artifacts
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: macemu-${{ inputs.platform }}-${{ inputs.target_stage }}
-          path: macemu-${{ inputs.platform }}-${{ inputs.target_stage }}.tar.gz
-                
-      # add to continuous release
-      #- name: Upload .tar.gz asset to continuous release
-      #  uses: ncipollo/release-action@339a81892b84b4eeb0f6e744e4574d79d0d9b8dd
-      #  with:
-      #    tag: "continuous"
-      #    name: "Continuous release"
-      #    prerelease: false
-      #    draft: false
-      #    bodyFile: .github/AUTORELEASE.md
-      #    allowUpdates: true
-      #    artifacts: "macemu-${{ inputs.platform }}-${{ inputs.target_stage }}.tar.gz"
-      #    artifactContentType: application/gzip
-      
-      # add AppImage direct downloads
-      - name: Rename SheepShaver.AppImage for platform (if present)
-        id: sheepshaver_appimage
-        run: |
-          mv macemu/SheepShaver.AppImage SheepShaver-${{ inputs.platform }}.AppImage && \
-          echo "exists=yes" >> "$GITHUB_OUTPUT" || \
-          echo "exists=no" >> "$GITHUB_OUTPUT"
-        
-      - name: Rename BasiliskII.AppImage for platform (if present)
-        id: basilisk2_appimage
-        run: |
-          mv macemu/BasiliskII.AppImage BasiliskII-${{ inputs.platform }}.AppImage && \
-          echo "exists=yes" >> "$GITHUB_OUTPUT" || \
-          echo "exists=no" >> "$GITHUB_OUTPUT"
-      
-      - name: Upload SheepShaver AppImage direct asset to continuous release (if present)
-        if: steps.sheepshaver_appimage.outputs.exists == 'yes'
-        uses: ncipollo/release-action@339a81892b84b4eeb0f6e744e4574d79d0d9b8dd
-        with:
-          tag: "continuous"
-          name: "Continuous release"
-          prerelease: false
-          draft: false
-          bodyFile: .github/AUTORELEASE.md
-          allowUpdates: true
-          artifacts: "SheepShaver-${{ inputs.platform }}.AppImage"
-          artifactContentType: application/vnd.appimage
-          
-      - name: Upload BasiliskII AppImage direct asset to continuous release (if present)
-        if: steps.basilisk2_appimage.outputs.exists == 'yes'
-        uses: ncipollo/release-action@339a81892b84b4eeb0f6e744e4574d79d0d9b8dd
-        with:
-          tag: "continuous"
-          name: "Continuous release"
-          prerelease: false
-          draft: false
-          bodyFile: .github/AUTORELEASE.md
-          allowUpdates: true
-          artifacts: "BasiliskII-${{ inputs.platform }}.AppImage"
-          artifactContentType: application/vnd.appimage
+          path: dist/

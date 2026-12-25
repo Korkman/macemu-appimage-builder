@@ -135,13 +135,14 @@
 	BASE_IMAGE="$(input "BASE_IMAGE_$PLATFORM")"
 	DISTRO="${BASE_IMAGE:-$DISTRO}"
 	BUILDER_COMMIT="$(input BUILDER_COMMIT)"
-	if [ "$BUILDER_COMMIT" != "" ] && { [ "$BUILDER_COMMIT" != "$(git rev-parse HEAD)" ] || ! git diff --quiet HEAD -- compile docker; }
+	if [ "$BUILDER_COMMIT" != "" ] && { [ "$BUILDER_COMMIT" != "$(git rev-parse HEAD)" ] || ! git diff --quiet HEAD -- compile docker keycodes; }
 	then
 		echo "WARNING: the result will differ, because this is not the unchanged commit $BUILDER_COMMIT of this repository"
 	fi
 	BUILDER_REPO="$(input BUILDER_REPO)"
 	
 	echo "${BUILDER_REPO:-$(git config --get remote.origin.url)} @ $(git log -1 --format="%ad") ($(git rev-parse --short HEAD))" > docker/build/version-macemu-appimage-builder
+	cp keycodes docker/build/keycodes # podman only sees files below docker
 	
 	# podman caches the download of the macemu source. Passing the commit repeats it when the source has changed.
 	MACEMU_COMMIT=""

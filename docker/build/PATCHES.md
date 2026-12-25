@@ -7,6 +7,7 @@ The AppImages are built from the branch `appimage` of [Korkman/macemu](https://g
 | [phantom-keys](https://github.com/Korkman/macemu/commits/phantom-keys) | BasiliskII and SheepShaver, all platforms |
 | [jit-preserve-r15](https://github.com/Korkman/macemu/commits/jit-preserve-r15) | SheepShaver x86_64 |
 | [lowmem-redirect](https://github.com/Korkman/macemu/commits/lowmem-redirect) | `SheepShaver-lowmem`, the second SheepShaver binary in the x86_64 AppImage |
+| [bundled-keycodes](https://github.com/Korkman/macemu/commits/bundled-keycodes) | BasiliskII and SheepShaver, all platforms |
 
 A workflow in that repository merges them with upstream daily. If a branch no longer merges, the workflow fails and `appimage` stays at its last version, so builds continue with older source. The [README](https://github.com/Korkman/macemu/blob/sync/README.md) there explains how to change, add or remove a branch. Each AppImage contains the exact commit it was built from in `usr/local/share/version-macemu`.
 
@@ -25,6 +26,15 @@ They also print the SDL video driver in use to the terminal.
 
 **Origin:** written for these AppImages.
 **Can be dropped when:** SDL or the emulators no longer receive phantom keys on X11 and XWayland.
+
+## bundled-keycodes
+
+**Problem:** without a file name in the settings, the emulators look for the `keycodes` file in the directory they were installed to (`/usr/local/share`). An AppImage is not installed there, so its bundled file was never found.
+
+**Change:** if the settings name no file, the emulators use the one in the environment variable `MACEMU_KEYCODES`. `AppRun` sets it to the bundled file.
+
+**Origin:** written for these AppImages.
+**Can be dropped when:** upstream finds the file relative to the program.
 
 ## jit-preserve-r15
 

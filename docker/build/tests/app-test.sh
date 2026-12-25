@@ -22,7 +22,8 @@ result() { # NAME EXPECTED ACTUAL
 		printf 'FAILED %s\n  expected: %s\n  actual:   %s\n' "$1" "$2" "$3"
 	fi
 }
-unset DISPLAY WAYLAND_DISPLAY MACEMU_MMAP_CHECK MACEMU_MMAP_MODE MACEMU_MMAP_PROMPT MACEMU_PAUSE_AFTER_RUN
+export TEST_KEYCODES="$T/keycodes"
+unset DISPLAY WAYLAND_DISPLAY MACEMU_KEYCODES MACEMU_MMAP_CHECK MACEMU_MMAP_MODE MACEMU_MMAP_PROMPT MACEMU_PAUSE_AFTER_RUN
 export HOME="$T/home"
 mkdir "$HOME"
 
@@ -38,6 +39,9 @@ for binary in $BINARIES; do
 	banner=$(grep -ao -m1 'SheepShaver V[0-9]' "$T/output" || true)
 	result "$binary starts" "SheepShaver V2" "$banner"
 	[ -n "$banner" ] || { echo "  exit status $status, output:"; head -n 30 "$T/output" | sed 's/^/  /'; }
+done
+for binary in $BINARIES; do
+	result "$binary knows MACEMU_KEYCODES" MACEMU_KEYCODES "$(grep -ao -m1 MACEMU_KEYCODES "$APPDIR/usr/bin/$binary" "$APPDIR/usr/local/bin/$binary" 2> /dev/null | sed 's/.*://' | head -n1)"
 done
 [ "$LOWMEM_BINARY" = y ] || result "no patched binary" "" "$(ls "$APPDIR/usr/bin" | grep lowmem || true)"
 
@@ -55,6 +59,7 @@ cp -a "$APPDIR" "$APP"
 cat > "$T/stand-in" <<'STANDIN'
 #! /bin/sh
 echo "RUN ${0##*/} $*"
+grep "^sdl " "$MACEMU_KEYCODES" > "$TEST_KEYCODES"
 exit 7
 STANDIN
 printf '#! /bin/sh\n' > "$T/nothing"
@@ -142,6 +147,7 @@ if [ "$LOWMEM_SETUP" = y ]; then
 	launch "no check, allowed" "$REGULAR; 7" allowed --no-mmap-check
 fi
 forget; launch "low memory allowed" "$REGULAR; 7" allowed
+result "bundled keycodes file" "sdl wayland;sdl x11;" "$(grep -E '^sdl (x11|wayland)$' "$TEST_KEYCODES" | sort | tr '\n' ';')"
 launch "pause" "$REGULAR; Press enter to continue ...; 7" allowed --pause-after-run
 
 echo "App test: $((PASSED + FAILED)) checks, $FAILED failed"

@@ -89,7 +89,9 @@ Download your favorite startup chime in WAVE format and name it startup.wav to h
 `$HOME/.config/SheepShaver` and `$HOME/.config/BasiliskII` respectively. The old locations `$HOME/.sheepshaver_prefs` and `$HOME/.basilisk_ii_prefs` still work when present and have precedence over the new ones. For portable homes, you can create a directory named `(APPIMAGE_BINARY).home` (for example `SheepShaver-x86_64.AppImage.home`) within the AppImage directory. See [AppImage portable mode](https://docs.appimage.org/user-guide/portable-mode.html).
 
 ### What is a "keycodes" file?
-If you use an international keyboard, you need a "keycodes" file like the one you can [download here](https://raw.githubusercontent.com/Korkman/macemu-appimage-builder/main/keycodes). Place it along with your virtual disks, in your home directory - anywhere. The location has to be referenced in the prefs.
+It translates the keys of your keyboard by their position, which international keyboards need. The AppImages contain [this file](keycodes). To use it, turn on "Use Raw Keycodes" in the settings and leave the file name empty, or set `keycodes true` in the prefs file.
+
+To use a file of your own, enter its location in the settings (`keycodefile` in the prefs file). If you already use a downloaded file, it stays in use until you remove that entry.
 
 ### Will AppImages run on any Linux?
 AppImages are portable Linux applications containing most of the libraries required to run[^2].

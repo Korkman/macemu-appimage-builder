@@ -75,6 +75,9 @@
 	# window decorations on Wayland compositors which do not draw them (GNOME)
 	export LIBDECOR_PLUGIN_DIR="${HERE}/usr/lib/libdecor/plugins-1"
 	
+	# used if the keycodes setting is on and names no file of its own
+	export MACEMU_KEYCODES="${MACEMU_KEYCODES:-${HERE}/usr/local/share/${EXEC}/keycodes}"
+	
 	# startup.wav expected in same dir as app - change working dir accordingly
 	cd "$APPIMAGE_DIR"
 	

@@ -4,7 +4,7 @@ If you want to tinker with the code or just dislike downloading binaries from st
 
 ### Prerequisites for building
 * Any Linux system
-* Docker
+* Docker, or podman (see [below](#building-with-podman))
 * qemu-user with binfmt support for cross architecture builds
   <br>(for Debian: `apt-get install qemu-user-static`)
 * AppImageLauncher NOT installed ([interferes](https://github.com/TheAssassin/AppImageLauncher/issues/407) with running AppImages inside Docker)
@@ -35,6 +35,13 @@ sudo ./compile i386 debug buildenv-sheepshaver
 ```
 The "debug" mode enters a shell at the desired stage instead of producing an output directory.
 The compile directory is available in `/compiledir`.
+
+### Building with podman
+With `ENGINE=podman`, the build uses podman instead of Docker and needs no `sudo`. The other options work the same:
+```
+ENGINE=podman ./compile x86_64
+```
+The images are then stored in your home directory. To purge them, use the commands below with `podman` instead of `sudo docker`.
 
 ### Purge docker images
 Once you are satisfied with your build you can purge the created Docker images to reclaim

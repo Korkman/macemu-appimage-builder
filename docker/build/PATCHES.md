@@ -51,7 +51,7 @@ They also print the SDL video driver in use to the terminal.
 - Keeps the Mac's Kernel Data at its real address, which Linux does not block.
 - Defaults to Wayland with X11 as fallback. Upstream forces X11 because of the low memory mapping. `SDL_VIDEODRIVER` overrides the default.
 
-**Cost:** redirecting makes JIT memory accesses slower. See the [MacBench 5 results](#macbench-5-results). In a synthetic test, a loop with only memory accesses takes about 17% longer and a mixed loop about 3% longer (30% and 10% before the address check was shortened). Code without memory accesses was not affected. Because of this cost, the x86_64 AppImage contains both binaries, and a dialog on startup lets users choose.
+**Cost:** redirecting makes JIT memory accesses slower. See the [MacBench 5 results](#macbench-5-results). In a synthetic test with a lot of memory accesses, code takes about 25% longer. Code without memory accesses is not affected. The address check deliberately contains no jump: large programs have more checks than the CPU can predict jumps for, and with a jump the same test took up to four times as long. Because of this cost, the x86_64 AppImage contains both binaries, and a dialog on startup lets users choose.
 
 **Origin:** patch 5 is by [guimaraeslucas](https://github.com/guimaraeslucas), proposed upstream as [macemu #343](https://github.com/kanjitalk755/macemu/pull/343). We took it from [Zac-OS-9](https://github.com/chromasystemprofessional/Zac-OS-9/tree/main/emulation/patches), whose copy lacks the switch to the redirecting opcodes. We only updated one context line. Patch 6 was written for this repository.
 **Upstream status:** #343 was declined on 2026-12-21 because of the speed cost, and because Linux has a workaround (changing the system settings). Expect to maintain both patches here.
@@ -63,14 +63,14 @@ i386 has no patched binary and always needs access to low memory.
 
 ### MacBench 5 results
 
-Measured on a laptop with an Intel Core i7-1260P in performance mode. Higher scores are better. Percentages are relative to the regular SheepShaver. Each binary used its default video driver.
+Measured on a laptop with an Intel Core i7-1260P in eco mode, which gives more consistent results than performance mode but lower scores. One run per binary. Higher scores are better. Percentages are relative to the regular SheepShaver. Each binary used its default video driver.
 
 | Test | PowerMac G3/300 | Regular, X11 | Patched, Wayland |
 |---|---|---|---|
-| Processor | 1000 | 3806 | 2578 (−32%) |
-| Floating Point | 1000 | 6420 | 6204 (−3%) |
-| Graphics | 1000 | 18756 | 14852 (−21%) |
-| Publishing Graphics | 1000 | 19111 | 15337 (−20%) |
+| Processor | 1000 | 1706 | 1492 (−13%) |
+| Floating Point | 1000 | 3116 | 2802 (−10%) |
+| Graphics | 1000 | 7452 | 6342 (−15%) |
+| Publishing Graphics | 1000 | 7811 | 6454 (−17%) |
 
 Treat the percentages as approximate: the same binary has scored up to 25% differently between sessions, depending among other things on CPU temperature. To compare the binaries, warm up the CPU and alternate between them in one session.
 

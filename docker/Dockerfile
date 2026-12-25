@@ -91,6 +91,9 @@ RUN [ "$SKIP_VHD" = y ] || make -j $(nproc)
 RUN [ "$SKIP_VHD" = y ] || DESTDIR=/usr/lib make install
 RUN [ "$SKIP_VHD" = y ] || cp /usr/local/src/xen/tools/blktap2/include/*.h /usr/local/include/
 
+# GitHub sometimes refuses downloads for a moment. wget does not retry on these errors by default
+RUN echo "retry_on_http_error = 429,500,502,503,504" >> /etc/wgetrc
+
 # download linuxdeploy (AppImage builder)
 WORKDIR /usr/local/bin
 RUN --security=insecure [ "$PACKAGING" != "linuxdeploy" ] || wget https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-${LXDEPLOY_ARCH}.AppImage -O linuxdeploy

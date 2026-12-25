@@ -5,4 +5,3 @@ strace.log
 docker/build/version-macemu-appimage-builder
 docker/build/macemu
 docker/build/__pycache__
-docker/Dockerfile.podman

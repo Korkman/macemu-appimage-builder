@@ -4,7 +4,7 @@ If you want to tinker with the code or just dislike downloading binaries from st
 
 ### Prerequisites for building
 * Any Linux system
-* podman (or Docker, see [below](#building-with-docker))
+* podman
 * qemu-user with binfmt support for cross architecture builds
   <br>(for Debian: `apt-get install qemu-user-static`)
 * AppImageLauncher NOT installed ([interferes](https://github.com/TheAssassin/AppImageLauncher/issues/407) with running AppImages inside containers)
@@ -35,12 +35,6 @@ SKIP_TESTS=y ./compile x86_64
 ```
 The "debug" mode enters a shell at the desired stage instead of producing an output directory.
 The compile directory is available in `/compiledir`.
-
-### Building with Docker
-Builds use podman, which needs no root. To use Docker instead, set `ENGINE=docker`. `compile` then asks for your `sudo` password:
-```
-ENGINE=docker ./compile x86_64
-```
 
 ### Purge images
 Once you are satisfied with your build you can purge the created images to reclaim
@@ -83,7 +77,7 @@ SheepShaver builds end with a few automated tests from [docker/build/tests](dock
 They do not boot Mac OS or open a window, so try a new build before relying on it. BasiliskII has no tests. `SKIP_TESTS=y` builds without the tests.
 
 ### Build stages
-Through the use of [multi-stage](https://docs.docker.com/develop/develop-images/multistage-build/) and [BuildKit](https://docs.docker.com/develop/develop-images/build_enhancements/), the process is partially parallelized.
+The Dockerfile uses [multiple stages](https://docs.docker.com/build/building/multi-stage/). podman builds independent stages at the same time.
 
 The stage "buildenv" prepares all build dependencies, stages "buildenv-basilisk2" and "buildenv-sheepshaver" compile and package to "/output" inside the image. For x86_64, the stage "sheepshaver-lowmem-y" compiles a second SheepShaver binary with low memory redirection, which "buildenv-sheepshaver" adds to the AppImage. The stages "basilisk2", "sheepshaver" and "combined" reduce the image to the contents of "/output". The script `compile` passes options so the build process will extract the final image to the host directory ./output.
 

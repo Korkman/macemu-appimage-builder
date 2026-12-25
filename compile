@@ -17,8 +17,6 @@
 #   SKIP_LOWMEM_BINARY=y ./compile x86_64
 # build without running the tests in docker/build/tests
 #   SKIP_TESTS=y ./compile x86_64
-# build with docker instead of podman, asks for root
-#   ENGINE=docker ./compile x86_64
 # enter debug shell for the SheepShaver build environment in i386
 #   ./compile i386 debug buildenv-sheepshaver
 
@@ -50,19 +48,6 @@
 	MACEMU_REPO="${MACEMU_REPO:-https://github.com/Korkman/macemu}"
 	MACEMU_REF="${MACEMU_REF:-appimage}"
 	MACEMU_GIT_ARGS="--depth 1 --branch $MACEMU_REF $MACEMU_REPO"
-	
-	ENGINE="${ENGINE:-podman}"
-	case "$ENGINE" in
-		docker|podman) ;;
-		*) echo "Invalid ENGINE: '$ENGINE' (use docker or podman)"; exit 1 ;;
-	esac
-	
-	# must be root to control docker, podman works without
-	if [ "$ENGINE" = "docker" ] && [ "$USER" != "root" ]
-	then
-		sudo env RELEASE_UPDATE_INFO="$RELEASE_UPDATE_INFO" MACEMU_SOURCE=$MACEMU_SOURCE MACEMU_REPO="$MACEMU_REPO" MACEMU_REF="$MACEMU_REF" SDL=$SDL SKIP_LOWMEM_BINARY=$SKIP_LOWMEM_BINARY SKIP_TESTS=$SKIP_TESTS PLATFORM=$PLATFORM "$0" "$@"
-		exit
-	fi
 	
 	SELF=$(readlink -f "$0")
 	HERE=${SELF%/*}
@@ -135,7 +120,7 @@
 	
 	echo "$(git config --get remote.origin.url) @ $(git log -1 --format="%ad") ($(git rev-parse --short HEAD))" > docker/build/version-macemu-appimage-builder
 	
-	# Docker caches the download of the macemu source. Passing the commit repeats it when the source has changed.
+	# podman caches the download of the macemu source. Passing the commit repeats it when the source has changed.
 	MACEMU_COMMIT=""
 	if [ "$MACEMU_SOURCE" = "git" ]
 	then
@@ -153,13 +138,9 @@
 	rm -rf ./output/*
 	
 	touch ./compile.log
-	# convenience: chown logs to the sudo caller
-	if [ "${SUDO_USER:-}" != "" ]
-	then
-		chown "$SUDO_USER" -R ./compile.log
-	fi
 	
 	BUILD_ARGS=(
+		--format docker # required for the SHELL instruction
 		--platform "$DOCKER_PLATFORM"
 		--build-arg "DISTRO=$DISTRO"
 		--build-arg "SKIP_VHD=$SKIP_VHD"
@@ -177,27 +158,6 @@
 		--build-arg "MACEMU_COMMIT=$MACEMU_COMMIT"
 	)
 	
-	if [ "$ENGINE" = "docker" ]
-	then
-		# RUN --security=insecure (docker/Dockerfile) is only permitted by a docker-container builder
-		BUILDER="macemu-builder"
-		if ! docker buildx inspect "$BUILDER" > /dev/null 2>&1
-		then
-			docker buildx create --name "$BUILDER" --driver docker-container \
-				--buildkitd-flags '--allow-insecure-entitlement security.insecure' > /dev/null
-		fi
-		BUILD=(docker buildx build --builder "$BUILDER" --allow security.insecure)
-		BUILD_DEBUG=(--load --progress=plain)
-		BUILD_NORMAL=()
-	else
-		# podman does not know RUN --security and does not need it.
-		# The docker format is required for the SHELL instruction.
-		sed 's/^RUN --security=insecure /RUN /' docker/Dockerfile > docker/Dockerfile.podman
-		BUILD=(podman build --format docker --file docker/Dockerfile.podman)
-		BUILD_DEBUG=()
-		BUILD_NORMAL=(--jobs 3) # build independent stages at the same time, like docker
-	fi
-	
 	if [ "${2:-}" = "debug" ]
 	then
 		TARGET="${3}"
@@ -205,7 +165,7 @@
 		sleep 2
 		
 		build_status=0
-		"${BUILD[@]}" "${BUILD_DEBUG[@]}" "${BUILD_ARGS[@]}" \
+		podman build "${BUILD_ARGS[@]}" \
 			--tag macemu-build:$TARGET-$DOCKER_SUFFIX \
 			--target $TARGET \
 			docker \
@@ -214,7 +174,7 @@
 		if [ "$build_status" = "0" ]
 		then
 			# image successfully created, start shell based on tag
-			"$ENGINE" run --rm -it \
+			podman run --rm -it \
 				--platform $DOCKER_PLATFORM \
 				-v "$(realpath ./):/compiledir" \
 				macemu-build:$TARGET-$DOCKER_SUFFIX \
@@ -225,7 +185,7 @@
 			last_intermediate=$(tac compile.log | grep -oE "^ ?--+> [0-9a-f]{12}" | head -n1 | sed "s/.* //")
 			if [ "$last_intermediate" != "" ]
 			then
-				"$ENGINE" run --rm -it \
+				podman run --rm -it \
 					--platform $DOCKER_PLATFORM \
 					-v "$(realpath ./):/compiledir" \
 					$last_intermediate \
@@ -239,25 +199,14 @@
 		echo "Building stage $TARGET (packaging: $PACKAGING)"
 		sleep 2
 		
-		"${BUILD[@]}" "${BUILD_NORMAL[@]}" "${BUILD_ARGS[@]}" \
+		# --jobs: build independent stages at the same time
+		podman build --jobs 3 "${BUILD_ARGS[@]}" \
 			--tag macemu-build:$TARGET-$DOCKER_SUFFIX \
 			--target $TARGET \
 			--output=type=local,dest=./output \
 			docker \
 			2>&1 | tee compile.log \
 		;
-		
-		#docker run --platform=$DOCKER_PLATFORM --rm \
-		#	-v "$(realpath ./output):/externalOutput" \
-		#	macemu-build:$TARGET-$DOCKER_SUFFIX \
-		#	/bin/bash -c "cp -ax /output/* /externalOutput/" \
-		#;
-	fi
-	
-	# convenience: chown the output directory to the sudo caller
-	if [ "${SUDO_USER:-}" != "" ]
-	then
-		chown "$SUDO_USER" -R ./output
 	fi
 	
 	echo "BUILD COMPLETE"

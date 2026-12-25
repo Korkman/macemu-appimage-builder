@@ -23,7 +23,7 @@ check() {
 	ref=$(git ls-remote "$macemu" 'refs/tags/appimage-*' | awk -v c="$commit" '$1 == c { sub("refs/tags/", "", $2); print $2; exit }')
 	[ -n "$ref" ] || fail "$commit in $macemu has no tag appimage-*"
 	# everything in this repository which affects the build
-	key=$(git ls-files -s compile docker | grep -v '\.md$' | sha256sum | cut -c1-16)
+	key=$(git ls-files -s compile docker keycodes | grep -v '\.md$' | sha256sum | cut -c1-16)
 	upstream=$(curl -fsSL ${GITHUB_TOKEN:+-H "Authorization: Bearer $GITHUB_TOKEN"} \
 		"https://api.github.com/repos/${macemu#https://github.com/}/compare/${UPSTREAM%/*}:master...$commit" | jq -r .merge_base_commit.sha)
 	sdl=$(sed -n 's/.*--branch release-\(3[0-9.]*\) .*SDL.*/\1/p' docker/Dockerfile)

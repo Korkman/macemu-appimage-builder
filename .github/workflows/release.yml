@@ -92,7 +92,10 @@ jobs:
       - name: Attest build provenance
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
         with:
-          subject-path: dist/*.AppImage
+          # sources.txt has the full commit of the emulator source
+          subject-path: |
+            dist/*.AppImage
+            dist/sources.txt
 
       - name: Publish
         run: |

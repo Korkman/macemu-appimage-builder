@@ -68,7 +68,7 @@ Replace the AppImage with the new one, your settings are kept. If you used the i
 [Gear Lever](https://flathub.org/apps/it.mijorus.gearlever), AppImageLauncher and [AppImageUpdate](https://github.com/AppImageCommunity/AppImageUpdate) can also update the AppImages in place and only download the parts which changed. They always update to the continuous release, also from a snapshot. This works for AppImages downloaded after this feature was added, not for older ones.
 
 ### Checking a download (optional)
-`SHA256SUMS` in each release contains the checksums. The AppImages also have signed attestations, which show that they were built by this repository on GitHub. Check them with the [GitHub CLI](https://cli.github.com/):
+`SHA256SUMS` in each release contains the checksums. The AppImages and `sources.txt`, which lists the exact source versions, also have a signed attestation, which shows that they were built by this repository on GitHub. Check them with the [GitHub CLI](https://cli.github.com/):
 ```
 gh attestation verify SheepShaver-x86_64.AppImage -R Korkman/macemu-appimage-builder
 ```

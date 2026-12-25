@@ -90,7 +90,7 @@ notes() {
 	cat <<-NOTES
 
 		### Checking a download
-		\`SHA256SUMS\` contains the checksums. The AppImages also have signed attestations, which show that they were built by this repository on GitHub. Check them with the [GitHub CLI](https://cli.github.com/):
+		\`SHA256SUMS\` contains the checksums. The AppImages and \`sources.txt\`, which lists the exact source versions, also have a signed attestation, which shows that they were built by this repository on GitHub. Check them with the [GitHub CLI](https://cli.github.com/):
 		\`\`\`
 		gh attestation verify SheepShaver-x86_64.AppImage -R $REPO
 		\`\`\`

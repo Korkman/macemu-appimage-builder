@@ -167,18 +167,16 @@ WORKDIR /usr/local/src
 FROM buildenv AS buildenv-src-local
 COPY build/macemu /usr/local/src/macemu
 WORKDIR /usr/local/src/macemu
-COPY build/apply-patches.sh build/*.patch /build/
-RUN /build/apply-patches.sh /build common
 
 
 
 # download macemu (BasiliskII and SheepShaver source)
 FROM buildenv AS buildenv-src-git
-ARG MACEMU_GIT_ARGS="--depth 1 https://github.com/kanjitalk755/macemu"
+ARG MACEMU_GIT_ARGS="--depth 1 --branch appimage https://github.com/Korkman/macemu"
+# not used by the command, but a new value repeats it instead of using the cached result
+ARG MACEMU_COMMIT=""
 RUN --security=insecure git clone $MACEMU_GIT_ARGS macemu
 WORKDIR /usr/local/src/macemu
-COPY build/apply-patches.sh build/*.patch /build/
-RUN /build/apply-patches.sh /build common
 
 
 
@@ -281,13 +279,12 @@ RUN [ "$PACKAGING" != "tarball" ] || (echo "Packaging as tarball" && tar -czf /o
 
 
 
-# second SheepShaver binary, patched to run without low memory access (x86_64 only, LOWMEM_BINARY=y)
+# second SheepShaver binary, which redirects low memory accesses and runs without privileges (x86_64 only, LOWMEM_BINARY=y)
 FROM buildenv-src-$MACEMU_SOURCE AS sheepshaver-lowmem-y
 ARG SKIP_VHD="n"
 ARG SKIP_BINCUE="n"
 ARG SKIP_NATMEM="y"
 ARG SDL="2"
-RUN /build/apply-patches.sh /build lowmem
 COPY build/compile-sheepshaver.sh /build/
 RUN LOWMEM_REDIRECT=y /build/compile-sheepshaver.sh
 RUN mkdir /lowmem && cp SheepShaver/src/Unix/SheepShaver /lowmem/SheepShaver-lowmem

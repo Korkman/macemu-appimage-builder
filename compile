@@ -9,10 +9,12 @@
 #   ./compile x86_64
 # build BasiliskII package only, for x86_64
 #   ./compile x86_64 basilisk2
-# locally hosted macemu source
+# local macemu source, in docker/build/macemu
 #   MACEMU_SOURCE=local ./compile x86_64
-# leave out the second SheepShaver x86_64 binary with the low memory patches (see docker/build/PATCHES.md)
-#   SKIP_LOWMEM_PATCHES=y ./compile x86_64
+# another branch or tag of the macemu source (default: appimage), or another repository with MACEMU_REPO
+#   MACEMU_REF=appimage-20261225-8fe06ea0 ./compile x86_64
+# leave out the second SheepShaver x86_64 binary with low memory redirection (see docker/build/PATCHES.md)
+#   SKIP_LOWMEM_BINARY=y ./compile x86_64
 # build without running the tests in docker/build/tests
 #   SKIP_TESTS=y ./compile x86_64
 # enter debug shell for the SheepShaver build environment in i386
@@ -31,10 +33,10 @@
 	LOWMEM_SETUP="y" # bundle the dialog for vm.mmap_min_addr / SELinux with SheepShaver
 	LOWMEM_BINARY="n" # bundle a second SheepShaver binary which does not need low memory access
 	SDL="${SDL:-3}"
-	SKIP_LOWMEM_PATCHES="${SKIP_LOWMEM_PATCHES:-n}"
-	case "$SKIP_LOWMEM_PATCHES" in
+	SKIP_LOWMEM_BINARY="${SKIP_LOWMEM_BINARY:-${SKIP_LOWMEM_PATCHES:-n}}" # SKIP_LOWMEM_PATCHES: former name
+	case "$SKIP_LOWMEM_BINARY" in
 		y|n) ;;
-		*) echo "Invalid SKIP_LOWMEM_PATCHES: '$SKIP_LOWMEM_PATCHES' (use y or n)"; exit 1 ;;
+		*) echo "Invalid SKIP_LOWMEM_BINARY: '$SKIP_LOWMEM_BINARY' (use y or n)"; exit 1 ;;
 	esac
 	SKIP_TESTS="${SKIP_TESTS:-n}"
 	case "$SKIP_TESTS" in
@@ -42,12 +44,14 @@
 		*) echo "Invalid SKIP_TESTS: '$SKIP_TESTS' (use y or n)"; exit 1 ;;
 	esac
 	MACEMU_SOURCE="${MACEMU_SOURCE:-git}"
-	MACEMU_GIT_ARGS="--depth 1 https://github.com/kanjitalk755/macemu"
+	MACEMU_REPO="${MACEMU_REPO:-https://github.com/Korkman/macemu}"
+	MACEMU_REF="${MACEMU_REF:-appimage}"
+	MACEMU_GIT_ARGS="--depth 1 --branch $MACEMU_REF $MACEMU_REPO"
 	
 	# must be root to control docker
 	if [ "$USER" != "root" ]
 	then
-		sudo env MACEMU_SOURCE=$MACEMU_SOURCE SDL=$SDL SKIP_LOWMEM_PATCHES=$SKIP_LOWMEM_PATCHES SKIP_TESTS=$SKIP_TESTS PLATFORM=$PLATFORM "$0" "$@"
+		sudo env MACEMU_SOURCE=$MACEMU_SOURCE MACEMU_REPO="$MACEMU_REPO" MACEMU_REF="$MACEMU_REF" SDL=$SDL SKIP_LOWMEM_BINARY=$SKIP_LOWMEM_BINARY SKIP_TESTS=$SKIP_TESTS PLATFORM=$PLATFORM "$0" "$@"
 		exit
 	fi
 	
@@ -64,7 +68,7 @@
 			DISTRO="ubuntu:focal"
 			SKIP_VHD="n"
 			SKIP_NATMEM="y"
-			[ "$SKIP_LOWMEM_PATCHES" = "y" ] || LOWMEM_BINARY="y"
+			[ "$SKIP_LOWMEM_BINARY" = "y" ] || LOWMEM_BINARY="y"
 			PACKAGING="linuxdeploy"
 			LXDEPLOY_ARCH="x86_64"
 		;;
@@ -108,7 +112,6 @@
 			DOCKER_PLATFORM="linux/arm64"
 			DISTRO="balenalib/raspberrypi4-64-ubuntu:focal-build"
 			#DISTRO="balenalib/aarch64-ubuntu:focal-build"
-			#MACEMU_GIT_ARGS="--depth 1 https://github.com/cebix/macemu"
 			PACKAGING="linuxdeploy"
 			LXDEPLOY_ARCH="aarch64"
 			SKIP_VHD="y" # vhd support switches addressing to banks, which may affect performance
@@ -122,6 +125,19 @@
 	esac
 	
 	echo "$(git config --get remote.origin.url) @ $(git log -1 --format="%ad") ($(git rev-parse --short HEAD))" > docker/build/version-macemu-appimage-builder
+	
+	# Docker caches the download of the macemu source. Passing the commit repeats it when the source has changed.
+	MACEMU_COMMIT=""
+	if [ "$MACEMU_SOURCE" = "git" ]
+	then
+		MACEMU_COMMIT=$(git ls-remote "$MACEMU_REPO" "refs/heads/$MACEMU_REF" "refs/tags/$MACEMU_REF" | head -n1 | cut -f1)
+		if [ "$MACEMU_COMMIT" = "" ]
+		then
+			echo "Cannot find '$MACEMU_REF' in $MACEMU_REPO"
+			exit 1
+		fi
+		echo "macemu source: $MACEMU_REPO $MACEMU_REF ($MACEMU_COMMIT)"
+	fi
 	
 	# prepare empty output directory
 	mkdir -p ./output
@@ -167,6 +183,7 @@
 			--build-arg LXDEPLOY_ARCH=$LXDEPLOY_ARCH \
 			--build-arg "MACEMU_SOURCE=$MACEMU_SOURCE" \
 			--build-arg "MACEMU_GIT_ARGS=$MACEMU_GIT_ARGS" \
+			--build-arg "MACEMU_COMMIT=$MACEMU_COMMIT" \
 			--tag macemu-build:$TARGET-$DOCKER_SUFFIX \
 			--target $TARGET \
 			docker \
@@ -217,6 +234,7 @@
 			--build-arg LXDEPLOY_ARCH=$LXDEPLOY_ARCH \
 			--build-arg "MACEMU_SOURCE=$MACEMU_SOURCE" \
 			--build-arg "MACEMU_GIT_ARGS=$MACEMU_GIT_ARGS" \
+			--build-arg "MACEMU_COMMIT=$MACEMU_COMMIT" \
 			--tag macemu-build:$TARGET-$DOCKER_SUFFIX \
 			--target $TARGET \
 			--output=type=local,dest=./output \

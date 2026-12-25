@@ -9,7 +9,7 @@
 [![BasiliskII aarch64](https://github.com/Korkman/macemu-appimage-builder/actions/workflows/BasiliskII%20aarch64.yml/badge.svg)](https://github.com/Korkman/macemu-appimage-builder/actions/workflows/BasiliskII%20aarch64.yml)
 
 Builds the popular classic Macintosh emulators BasiliskII (68k Macs) and SheepShaver (PowerPC Macs)
-from source ([kanjitalk755's repo](https://github.com/kanjitalk755/macemu)) for 32-/64-bit x86 and 64-bit ARM Linux and creates AppImages which run instantly on many Linux desktops.
+from source ([kanjitalk755's repo](https://github.com/kanjitalk755/macemu) with [a few changes](docker/build/PATCHES.md)) for 32-/64-bit x86 and 64-bit ARM Linux and creates AppImages which run instantly on many Linux desktops.
 
 ## Usage
 Download the [latest builds](https://github.com/Korkman/macemu-appimage-builder/releases).
@@ -106,7 +106,7 @@ The contained executable script "AppRun" will run the application.
 See [BUILD.md](BUILD.md)
 
 ## AI usage disclosure
-_Applies specifically to this repository, which contains patches and scripts to build AppImages. Does not apply to upstream SheepShaver or BasiliskII code._
+_Applies specifically to this repository, which contains scripts to build AppImages, and to [our changes to the emulators](docker/build/PATCHES.md). Does not apply to upstream SheepShaver or BasiliskII code._
 
 This project started way before AI coding was a thing, so large parts are non-AI content. Recent additions, though, were partially AI coded with human guidance and review.
 

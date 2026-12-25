@@ -1,5 +1,5 @@
 #! /bin/bash
-# Compiles SheepShaver in /usr/local/src/macemu. Used for both the regular and the low memory patched binary,
+# Compiles SheepShaver in /usr/local/src/macemu. Used for both the regular and the low memory redirecting binary,
 # so they are always built with the same options.
 # Reads SDL, SKIP_BINCUE, SKIP_VHD, SKIP_NATMEM and LOWMEM_REDIRECT from the environment.
 set -eu
@@ -15,7 +15,7 @@ OPTS=(--with-x --without-esd --with-vdeplug)
 [ "$SKIP_BINCUE" = y ] || OPTS+=(--with-bincue)
 [ "$SKIP_VHD" = y ] || OPTS+=(--with-libvhd)
 [ "$SKIP_NATMEM" = y ] || OPTS+=(--enable-addressing=direct,0x10000000)
-# only available with sheepshaver-lowmem-redirect.patch
+# needs the branch lowmem-redirect of https://github.com/Korkman/macemu, which is part of its branch appimage
 [ "${LOWMEM_REDIRECT:-n}" != y ] || OPTS+=(--enable-lowmem-redirect)
 LIBS=-ldl ./configure "${OPTS[@]}"
 

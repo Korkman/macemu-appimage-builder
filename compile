@@ -17,8 +17,8 @@
 #   SKIP_LOWMEM_BINARY=y ./compile x86_64
 # build without running the tests in docker/build/tests
 #   SKIP_TESTS=y ./compile x86_64
-# build with podman instead of docker, without root
-#   ENGINE=podman ./compile x86_64
+# build with docker instead of podman, asks for root
+#   ENGINE=docker ./compile x86_64
 # enter debug shell for the SheepShaver build environment in i386
 #   ./compile i386 debug buildenv-sheepshaver
 
@@ -51,7 +51,7 @@
 	MACEMU_REF="${MACEMU_REF:-appimage}"
 	MACEMU_GIT_ARGS="--depth 1 --branch $MACEMU_REF $MACEMU_REPO"
 	
-	ENGINE="${ENGINE:-docker}"
+	ENGINE="${ENGINE:-podman}"
 	case "$ENGINE" in
 		docker|podman) ;;
 		*) echo "Invalid ENGINE: '$ENGINE' (use docker or podman)"; exit 1 ;;

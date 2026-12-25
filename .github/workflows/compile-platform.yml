@@ -52,7 +52,8 @@ jobs:
           if [ "$RELEASE" = true ]; then
             update="gh-releases-zsync|${GITHUB_REPOSITORY%/*}|${GITHUB_REPOSITORY#*/}|continuous"
           fi
-          sudo MACEMU_REF="$MACEMU_REF" RELEASE_UPDATE_INFO="$update" ./compile "$PLATFORM" "$TARGET_STAGE"
+          podman --version || (sudo apt-get update -q && sudo apt-get install -qy podman)
+          RELEASE_UPDATE_INFO="$update" ./compile "$PLATFORM" "$TARGET_STAGE"
 
       - name: Add platform to the file names
         run: |

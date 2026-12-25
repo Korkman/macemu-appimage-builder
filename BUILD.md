@@ -4,10 +4,10 @@ If you want to tinker with the code or just dislike downloading binaries from st
 
 ### Prerequisites for building
 * Any Linux system
-* Docker, or podman (see [below](#building-with-podman))
+* podman (or Docker, see [below](#building-with-docker))
 * qemu-user with binfmt support for cross architecture builds
   <br>(for Debian: `apt-get install qemu-user-static`)
-* AppImageLauncher NOT installed ([interferes](https://github.com/TheAssassin/AppImageLauncher/issues/407) with running AppImages inside Docker)
+* AppImageLauncher NOT installed ([interferes](https://github.com/TheAssassin/AppImageLauncher/issues/407) with running AppImages inside containers)
 
 If you don't meet the prerequisites, the [Dockerfile](https://github.com/Korkman/macemu-appimage-builder/blob/main/docker/Dockerfile) might still be of help.
 
@@ -15,7 +15,7 @@ If you don't meet the prerequisites, the [Dockerfile](https://github.com/Korkman
 ```
 git clone https://github.com/Korkman/macemu-appimage-builder.git
 cd macemu-appimage-builder
-sudo ./compile
+./compile
 ```
 The process will delete all files in the directory "output" and produce a new build.
 `compile` takes up to three optional arguments: platform, "debug" and target stage.
@@ -23,39 +23,38 @@ Platform choices can be found within `compile`, target stage choices within the 
 Examples:
 ```
 # build combined package for x86_64
-sudo ./compile x86_64
+./compile x86_64
 # build BasiliskII package only, for x86_64
-sudo ./compile x86_64 basilisk2
+./compile x86_64 basilisk2
 # leave out the second, patched SheepShaver x86_64 binary (see PATCHES.md below)
-sudo SKIP_LOWMEM_BINARY=y ./compile x86_64
+SKIP_LOWMEM_BINARY=y ./compile x86_64
 # build without running the tests (see Tests below)
-sudo SKIP_TESTS=y ./compile x86_64
+SKIP_TESTS=y ./compile x86_64
 # enter debug shell for the SheepShaver build environment in i386
-sudo ./compile i386 debug buildenv-sheepshaver
+./compile i386 debug buildenv-sheepshaver
 ```
 The "debug" mode enters a shell at the desired stage instead of producing an output directory.
 The compile directory is available in `/compiledir`.
 
-### Building with podman
-With `ENGINE=podman`, the build uses podman instead of Docker and needs no `sudo`. The other options work the same:
+### Building with Docker
+Builds use podman, which needs no root. To use Docker instead, set `ENGINE=docker`. `compile` then asks for your `sudo` password:
 ```
-ENGINE=podman ./compile x86_64
+ENGINE=docker ./compile x86_64
 ```
-The images are then stored in your home directory. To purge them, use the commands below with `podman` instead of `sudo docker`.
 
-### Purge docker images
-Once you are satisfied with your build you can purge the created Docker images to reclaim
+### Purge images
+Once you are satisfied with your build you can purge the created images to reclaim
 disk space with
 
 ```
-sudo docker rmi $(sudo docker images -q macemu-build)
-sudo docker system prune
+podman rmi $(podman images -q macemu-build)
+podman system prune
 ```
 (the latter is a generic command to delete all unused
 and untagged images)
 
 ### The build process explained
-Builds are done through use of a Dockerfile. The script `compile` passes configuration variables to `docker build`. This makes the base distribution easily swappable (as long as it's Debian based) and keeps build dependencies in easy to purge containers. Also each step inside the Dockerfile is cached, so iterations are quick when something breaks or changes are made.
+Builds are done through use of a Dockerfile. The script `compile` passes configuration variables to `podman build`. This makes the base distribution easily swappable (as long as it's Debian based) and keeps build dependencies in easy to purge containers. Also each step inside the Dockerfile is cached, so iterations are quick when something breaks or changes are made.
 
 ### Emulator source
 The emulators are built from the branch `appimage` of [Korkman/macemu](https://github.com/Korkman/macemu), a fork which follows [kanjitalk755/macemu](https://github.com/kanjitalk755/macemu) and adds a few changes. [PATCHES.md](docker/build/PATCHES.md) describes them.
@@ -63,11 +62,11 @@ The emulators are built from the branch `appimage` of [Korkman/macemu](https://g
 To build something else:
 ```
 # another branch or tag, for example an earlier version of the source
-sudo MACEMU_REF=appimage-20261225-8fe06ea0 ./compile x86_64
+MACEMU_REF=appimage-20261225-8fe06ea0 ./compile x86_64
 # upstream without our changes
-sudo MACEMU_REPO=https://github.com/kanjitalk755/macemu MACEMU_REF=master SKIP_LOWMEM_BINARY=y ./compile x86_64
+MACEMU_REPO=https://github.com/kanjitalk755/macemu MACEMU_REF=master SKIP_LOWMEM_BINARY=y ./compile x86_64
 # your own copy of the source, in docker/build/macemu
-sudo MACEMU_SOURCE=local ./compile x86_64
+MACEMU_SOURCE=local ./compile x86_64
 ```
 
 ### Releases

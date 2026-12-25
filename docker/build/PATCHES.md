@@ -31,7 +31,7 @@ They also print the SDL video driver in use to the terminal.
 
 ## SheepShaver x86_64 register fix (4)
 
-**Problem:** the precompiled AltiVec opcodes overwrite the CPU register `r15`, which the JIT does not restore. This could crash SheepShaver depending on the compiler.
+**Problem:** the precompiled AltiVec opcodes overwrite the CPU register `r15`, which the JIT does not restore. Whether this crashes depends on how the compiler uses `r15` in `powerpc_cpu::execute()`. In `SheepShaver-lowmem` it holds the pointer to the emulated CPU, so the AltiVec instructions `lvewx` and `stvewx` crash without the patch. The regular binary only crashes with other compiler options, for example `-march=native`.
 
 **sheepshaver-x86_64-jit-r15.patch** saves `r15` when entering JIT code, in the Linux and macOS opcode files. It does not affect speed noticeably.
 

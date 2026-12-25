@@ -2,7 +2,7 @@
 
 The Docker build applies these patches to the current [kanjitalk755/macemu](https://github.com/kanjitalk755/macemu) source before compiling. They change the emulators themselves, not the AppImage packaging, and are derived from macemu, so its license applies to them.
 
-[apply-patches.sh](apply-patches.sh) applies them in this order. Patches 1 to 4 (`common`) go into every build. Patches 5 and 6 (`lowmem`) only go into `SheepShaver-lowmem`, the second SheepShaver binary in the x86_64 AppImage:
+[apply-patches.sh](apply-patches.sh) applies them in this order. Patches 1 to 4 (`common`) go into every build. Patch 5 (`lowmem`) only goes into `SheepShaver-lowmem`, the second SheepShaver binary in the x86_64 AppImage:
 
 | # | Patch | Affects | Needs |
 |---|---|---|---|
@@ -10,8 +10,7 @@ The Docker build applies these patches to the current [kanjitalk755/macemu](http
 | 2 | [xtest-key-reset.patch](xtest-key-reset.patch) | both, SDL3 builds on X11 / XWayland | 1 |
 | 3 | [xtest-key-reset-sdl2.patch](xtest-key-reset-sdl2.patch) | both, SDL2 builds on X11 / XWayland | 1 |
 | 4 | [sheepshaver-x86_64-jit-r15.patch](sheepshaver-x86_64-jit-r15.patch) | SheepShaver x86_64, both binaries | |
-| 5 | [sheepshaver-linux-x86_64-jit.patch](sheepshaver-linux-x86_64-jit.patch) | `SheepShaver-lowmem` | |
-| 6 | [sheepshaver-linux-x86_64-lowmem.patch](sheepshaver-linux-x86_64-lowmem.patch) | `SheepShaver-lowmem` | 4, 5 |
+| 5 | [sheepshaver-lowmem-redirect.patch](sheepshaver-lowmem-redirect.patch) | `SheepShaver-lowmem` | 4 |
 
 ## Phantom keys (1, 2, 3)
 
@@ -31,7 +30,7 @@ They also print the SDL video driver in use to the terminal.
 
 ## SheepShaver x86_64 register fix (4)
 
-**Problem:** the precompiled AltiVec opcodes overwrite the CPU register `r15`, which the JIT does not restore. Whether this crashes depends on how the compiler uses `r15` in `powerpc_cpu::execute()`. In `SheepShaver-lowmem` it holds the pointer to the emulated CPU, so the AltiVec instructions `lvewx` and `stvewx` crash without the patch. The regular binary only crashes with other compiler options, for example `-march=native`.
+**Problem:** the precompiled AltiVec opcodes overwrite the CPU register `r15`, which the JIT does not restore. Whether this crashes depends on how the compiler uses `r15` in `powerpc_cpu::execute()`. If it holds the pointer to the emulated CPU, the AltiVec instructions `lvewx` and `stvewx` crash without the patch. This was the case in an earlier `SheepShaver-lowmem`, and in the regular binary with options like `-march=native`. Small code changes can bring it back, so both binaries get the patch.
 
 **sheepshaver-x86_64-jit-r15.patch** saves `r15` when entering JIT code, in the Linux and macOS opcode files. It does not affect speed noticeably.
 
@@ -39,22 +38,23 @@ They also print the SDL video driver in use to the terminal.
 **Upstream status:** not reported yet.
 **Can be dropped when:** upstream saves `r15`.
 
-## SheepShaver x86_64 without low memory privileges (5, 6)
+## SheepShaver x86_64 without low memory privileges (5)
 
 **Problem:** SheepShaver keeps the first 12 KB of Mac memory ("page zero") at the same address on the host. Linux blocks that region (`vm.mmap_min_addr`, SELinux), so the regular SheepShaver does not start without root rights or changed system settings.
 
-**sheepshaver-linux-x86_64-jit.patch** moves page zero into a normal buffer inside SheepShaver. It also corrects register and structure mismatches between the JIT and its precompiled opcodes, and adds instruction cache and thread synchronization.
-
-**sheepshaver-linux-x86_64-lowmem.patch** completes it:
-- Uses the precompiled opcodes which redirect page zero accesses to the buffer. Upstream has them for macOS.
+**sheepshaver-lowmem-redirect.patch** adds the configure option `--enable-lowmem-redirect`, which our build uses for `SheepShaver-lowmem`:
+- Moves page zero into a normal buffer inside SheepShaver.
+- Uses a variant of the precompiled macOS opcodes, which redirect page zero accesses to the buffer.
 - Emulates accesses from the few opcodes without that redirection when they fault.
 - Keeps the Mac's Kernel Data at its real address, which Linux does not block.
 - Defaults to Wayland with X11 as fallback. Upstream forces X11 because of the low memory mapping. `SDL_VIDEODRIVER` overrides the default.
 
+Without the option, the compiled code does not change.
+
 **Cost:** redirecting makes JIT memory accesses slower. See the [MacBench 5 results](#macbench-5-results). In a synthetic test with a lot of memory accesses, code takes about 25% longer. Code without memory accesses is not affected. The address check deliberately contains no jump: large programs have more checks than the CPU can predict jumps for, and with a jump the same test took up to four times as long. Because of this cost, the x86_64 AppImage contains both binaries, and a dialog on startup lets users choose.
 
-**Origin:** patch 5 is the work of [guimaraeslucas](https://github.com/guimaraeslucas), patch 6 was written for this repository and builds on it. See [Sources and our changes](#sources-and-our-changes).
-**Upstream status:** #343 was declined on 2026-12-21 because of the speed cost, and because Linux has a workaround (changing the system settings). Expect to maintain both patches here.
+**Origin:** based on [macemu pull request #343](https://github.com/kanjitalk755/macemu/pull/343) by [guimaraeslucas](https://github.com/guimaraeslucas). See [Sources and our changes](#sources-and-our-changes).
+**Upstream status:** #343 was declined on 2026-12-21 because of the speed cost, and because Linux has a workaround (changing the system settings). A pull request with patches 4 and 5, where the redirection is off by default, is in preparation.
 **Can be dropped when:** upstream runs on x86_64 Linux without mapping page zero.
 
 i386 has no patched binary and always needs access to low memory.
@@ -63,31 +63,28 @@ i386 has no patched binary and always needs access to low memory.
 
 ### Sources and our changes
 
-The original is [macemu pull request #343](https://github.com/kanjitalk755/macemu/pull/343) by guimaraeslucas, which adds 278 lines and removes 26. We took it from the copy in [Zac-OS-9](https://github.com/chromasystemprofessional/Zac-OS-9/blob/main/emulation/patches/sheepshaver-linux-x86_64-jit.patch). That copy lacks four changed lines of the pull request, which switch Linux to the redirecting opcodes.
+The original is [macemu pull request #343](https://github.com/kanjitalk755/macemu/pull/343) by guimaraeslucas. We first took it from the copy in [Zac-OS-9](https://github.com/chromasystemprofessional/Zac-OS-9/blob/main/emulation/patches/sheepshaver-linux-x86_64-jit.patch).
 
-| Patch | Lines added / removed | Source |
-|---|---|---|
-| 5, `jit` | 276 / 24 | Pull request #343, all of it except those four lines. Every added and removed line is unchanged. We only updated line numbers and one context line to match current upstream. |
-| 6, `lowmem` | 284 / 259 | Ours, except for the four missing lines of #343 (2 / 2). |
+**From #343:** the idea to use the macOS opcodes on Linux, the buffer for page zero, the matching JIT register assignment, and the changes which skip the low memory mapping at startup.
 
-Patch 6 changes the result of #343 in these places:
+**Changed by us:**
+- The redirection is a configure option. #343 always enables it on Linux x86_64.
+- The address check in the opcodes is shorter and has no jump. This affects 39 opcodes, which are in files of their own.
+- The fault handler covers more instruction forms and only accepts faults from JIT code.
+- Kernel Data stays at its real address, and Wayland is the default.
 
-- **Fault handler** (`sigsegv.cpp`, 113 / 56): #343 emulates faulting accesses for a few instruction forms. Ours replaces that code, covers more of them and only accepts faults from JIT code.
-- **Address check** (`basic-` and `ppc-dyngen-ops-x86_64_macos.hpp`, 155 / 196): replaces the check in upstream's macOS opcodes with a shorter one without a jump, and adapts the 39 opcodes which contain it. #343 uses these opcodes unchanged.
-- **Startup** (`main_unix.cpp`, 12 / 5) **and address translation** (`vm.hpp`, 2 / 0): keep Kernel Data at its real address and default to Wayland.
-
-In total, patch 6 replaces 61 of the 276 lines added by patch 5. The other 215 are used as guimaraeslucas wrote them.
+**Left out**, because the redirection does not need it: atomic operations and a pause in locks, instruction cache flushes, a range check for jumps, and a check of structure offsets at startup.
 
 ### MacBench 5 results
 
-Measured on a laptop with an Intel Core i7-1260P in eco mode, which gives more consistent results than performance mode but lower scores. One run per binary. Higher scores are better. Percentages are relative to the regular SheepShaver. Each binary used its default video driver.
+Measured on a laptop with an Intel Core i7-1260P in eco mode, which gives more consistent results than performance mode but lower scores. One run per binary. Higher scores are better. Percentages are relative to the regular SheepShaver. Each binary used its default video driver. The Mac screen was set to 24-bit color. Other settings are not comparable: with 8-bit color, Publishing Graphics scored less than half.
 
 | Test | PowerMac G3/300 | Regular, X11 | Patched, Wayland |
 |---|---|---|---|
-| Processor | 1000 | 1706 | 1492 (−13%) |
-| Floating Point | 1000 | 3116 | 2802 (−10%) |
-| Graphics | 1000 | 7452 | 6342 (−15%) |
-| Publishing Graphics | 1000 | 7811 | 6454 (−17%) |
+| Processor | 1000 | 1706 | 1475 (−14%) |
+| Floating Point | 1000 | 3116 | 2863 (−8%) |
+| Graphics | 1000 | 7452 | 6427 (−14%) |
+| Publishing Graphics | 1000 | 7811 | 6437 (−18%) |
 
 Treat the percentages as approximate: the same binary has scored up to 25% differently between sessions, depending among other things on CPU temperature. To compare the binaries, warm up the CPU and alternate between them in one session.
 
@@ -106,6 +103,6 @@ To regenerate, commit each patch separately on top of upstream, so that each one
 3. Export each commit with `git diff <commit>~1 <commit>` to its patch file.
 4. In an unmodified clone, run `apply-patches.sh <path to docker/build> common` and then `apply-patches.sh <path to docker/build> lowmem` to check that all of them apply without a warning.
 
-Keep our own SheepShaver x86_64 changes in the lowmem patch, so the JIT patch stays comparable to its origin.
+Export `sheepshaver-lowmem-redirect.patch` with `git diff --find-copies-harder`. It then stores the new opcode files as copies of the macOS ones with changes, which keeps it small.
 
 When adding, removing or reordering a patch, update `apply-patches.sh` and this file.

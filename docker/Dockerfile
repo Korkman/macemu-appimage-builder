@@ -289,7 +289,7 @@ ARG SKIP_NATMEM="y"
 ARG SDL="2"
 RUN /build/apply-patches.sh /build lowmem
 COPY build/compile-sheepshaver.sh /build/
-RUN /build/compile-sheepshaver.sh
+RUN LOWMEM_REDIRECT=y /build/compile-sheepshaver.sh
 RUN mkdir /lowmem && cp SheepShaver/src/Unix/SheepShaver /lowmem/SheepShaver-lowmem
 ARG SKIP_TESTS="n"
 COPY build/tests/ /build/tests/

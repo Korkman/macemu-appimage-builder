@@ -6,14 +6,14 @@
 # Moved code is always accepted. If the lines around a change differ, the patch is applied with fuzz and a warning.
 # If the changed lines themselves differ, the script stops.
 # Patches are stacked: release-held-keys.patch must apply before xtest-key-reset.patch.
-# sheepshaver-linux-x86_64-jit.patch must apply before sheepshaver-linux-x86_64-lowmem.patch.
+# sheepshaver-x86_64-jit-r15.patch must apply before sheepshaver-lowmem-redirect.patch, which copies one of its files.
 set -eu
 
 PATCH_DIR="${1:-/build}"
 
 case "${2:-common}" in
 	common) PATCHES="release-held-keys.patch xtest-key-reset.patch xtest-key-reset-sdl2.patch sheepshaver-x86_64-jit-r15.patch" ;;
-	lowmem) PATCHES="sheepshaver-linux-x86_64-jit.patch sheepshaver-linux-x86_64-lowmem.patch" ;;
+	lowmem) PATCHES="sheepshaver-lowmem-redirect.patch" ;;
 	*) echo "Invalid patch set: '$2' (use common or lowmem)" >&2; exit 1 ;;
 esac
 

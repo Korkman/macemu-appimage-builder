@@ -1,16 +1,19 @@
 diff --git a/SheepShaver/src/CrossPlatform/sigsegv.cpp b/SheepShaver/src/CrossPlatform/sigsegv.cpp
-index 10591c1..80cf3f1 100644
+index 9d6d3bf6..9f0de3f2 100644
 --- a/SheepShaver/src/CrossPlatform/sigsegv.cpp
 +++ b/SheepShaver/src/CrossPlatform/sigsegv.cpp
-@@ -2710,6 +2710,117 @@ template<typename T> void safeStore(uint32_t a, T d) {
+@@ -2708,6 +2708,120 @@ template<typename T> void safeStore(uint32_t a, T d) {
  
  #endif
  
-+#if defined(__linux__) && defined(__x86_64__) && defined(USE_BSS_LOWMEM) && !defined(CONFIGURE_TEST_SIGSEGV_RECOVERY)
++#if defined(USE_BSS_LOWMEM) && !defined(CONFIGURE_TEST_SIGSEGV_RECOVERY)
++#include <stdint.h>
++
 +// Page zero lives in gZeroPage. Most precompiled opcodes translate its address
 +// themselves; the others (lmw, stmw, dcbz, lwarx, stwcx., lvx, stvx, lbz+extsb)
 +// fault and are emulated here. Handles MOV, MOVZX, MOVSX and MOVDQA with any
 +// addressing mode.
++extern uint8_t gZeroPage[0x3000];
 +extern "C" char etext;
 +
 +static bool lowmem_emulate_access(uintptr_t ea, mcontext_t *mc)
@@ -120,87 +123,145 @@ index 10591c1..80cf3f1 100644
  // This function handles the badaccess to memory.
  // It is called from the signal handler or the exception handler.
  static bool handle_badaccess(SIGSEGV_FAULT_HANDLER_ARGLIST_1)
-@@ -2785,62 +2896,8 @@ static bool handle_badaccess(SIGSEGV_FAULT_HANDLER_ARGLIST_1)
+@@ -2781,6 +2895,10 @@ static bool handle_badaccess(SIGSEGV_FAULT_HANDLER_ARGLIST_1)
+ 			}
+ 			break;
  	}
- #endif
- #if defined(__linux__) && defined(__x86_64__) && defined(USE_BSS_LOWMEM) && !defined(CONFIGURE_TEST_SIGSEGV_RECOVERY)
--	{
--		uintptr_t fa = (uintptr_t)SI.addr;
--		if (fa < 0x3000UL || (fa & ~0x1fffUL) == 0x68ffe000UL || (fa & ~0x1fffUL) == 0x5fffe000UL) {
--			greg_t *gregs = ((ucontext_t *)scp)->uc_mcontext.gregs;
--			uint8_t *rip = (uint8_t *)gregs[REG_RIP];
--			switch (rip[0]) {
--				case 0x0f:
--					if (rip[1] == 0xb7 && rip[2] == 0x00) {
--						gregs[REG_RAX] = safeLoad<uint16_t>((uint32_t)gregs[REG_RAX]);
--						gregs[REG_RIP] += 3;
--						return true;
--					}
--					break;
--				case 0x44:
--					if (rip[1] == 0x0f && rip[2] == 0xb6 && rip[3] == 0x20) {
--						gregs[REG_R12] = safeLoad<uint8_t>((uint32_t)gregs[REG_RAX]);
--						gregs[REG_RIP] += 4;
--						return true;
--					}
--					break;
--				case 0x48:
--					if (rip[1] == 0xc7 && rip[2] == 0x00) {
--						int32_t imm = (int32_t)((uint32_t)rip[3] | ((uint32_t)rip[4] << 8) | ((uint32_t)rip[5] << 16) | ((uint32_t)rip[6] << 24));
--						safeStore<uint64_t>((uint32_t)gregs[REG_RAX], (uint64_t)(int64_t)imm);
--						gregs[REG_RIP] += 7;
--						return true;
--					}
--					else if (rip[1] == 0xc7 && rip[2] == 0x40) {
--						int32_t imm = (int32_t)((uint32_t)rip[4] | ((uint32_t)rip[5] << 8) | ((uint32_t)rip[6] << 16) | ((uint32_t)rip[7] << 24));
--						safeStore<uint64_t>((uint32_t)(gregs[REG_RAX] + (signed char)rip[3]), (uint64_t)(int64_t)imm);
--						gregs[REG_RIP] += 8;
--						return true;
--					}
--					break;
--				case 0x89:
--					if (rip[1] == 0x02) {
--						safeStore<uint32_t>((uint32_t)gregs[REG_RDX], (uint32_t)gregs[REG_RAX]);
--						gregs[REG_RIP] += 2;
--						return true;
--					}
--					else if (rip[1] == 0x10) {
--						safeStore<uint32_t>((uint32_t)gregs[REG_RAX], (uint32_t)gregs[REG_RDX]);
--						gregs[REG_RIP] += 2;
--						return true;
--					}
--					break;
--				case 0x8b:
--					if (rip[1] == 0x00) {
--						gregs[REG_RAX] = safeLoad<uint32_t>((uint32_t)gregs[REG_RAX]);
--						gregs[REG_RIP] += 2;
--						return true;
--					}
--					break;
--			}
--		}
--	}
++#endif
++#if defined(USE_BSS_LOWMEM) && !defined(CONFIGURE_TEST_SIGSEGV_RECOVERY)
 +	if (lowmem_emulate_access((uintptr_t)SI.addr, &((ucontext_t *)scp)->uc_mcontext))
 +		return true;
  #endif
  	// Call user's handler and reinstall the global handler, if required
  	switch (SIGSEGV_FAULT_HANDLER_INVOKE(SIP)) {
-diff --git a/SheepShaver/src/Unix/dyngen_precompiled/basic-dyngen-ops-x86_64_macos.hpp b/SheepShaver/src/Unix/dyngen_precompiled/basic-dyngen-ops-x86_64_macos.hpp
-index 8c9578b..eadec9f 100644
+diff --git a/SheepShaver/src/Unix/.gitignore b/SheepShaver/src/Unix/.gitignore
+index 83825b64..f194888a 100644
+--- a/SheepShaver/src/Unix/.gitignore
++++ b/SheepShaver/src/Unix/.gitignore
+@@ -22,9 +22,11 @@ dyngen
+ basic-dyngen-ops-x86_32.hpp
+ basic-dyngen-ops-x86_64.hpp
+ basic-dyngen-ops-x86_64_macos.hpp
++basic-dyngen-ops-x86_64_lowmem.hpp
+ ppc-dyngen-ops-x86_32.hpp
+ ppc-dyngen-ops-x86_64.hpp
+ ppc-dyngen-ops-x86_64_macos.hpp
++ppc-dyngen-ops-x86_64_lowmem.hpp
+ 
+ # Generated GLib resource files
+ g_resource.cpp
+diff --git a/SheepShaver/src/Unix/Makefile.in b/SheepShaver/src/Unix/Makefile.in
+index 2d5558d1..fd127259 100644
+--- a/SheepShaver/src/Unix/Makefile.in
++++ b/SheepShaver/src/Unix/Makefile.in
+@@ -224,7 +224,7 @@ ifeq ($(USE_DYNGEN),yes)
+ DYNGENDEPS = basic-dyngen-ops.hpp ppc-dyngen-ops.hpp
+ 
+ ifeq ($(USE_DYNGEN_PRECOMPILED),yes)
+-basic-dyngen-ops.hpp: dyngen_precompiled/basic-dyngen-ops.hpp basic-dyngen-ops-x86_32.hpp basic-dyngen-ops-x86_64.hpp basic-dyngen-ops-x86_64_macos.hpp
++basic-dyngen-ops.hpp: dyngen_precompiled/basic-dyngen-ops.hpp basic-dyngen-ops-x86_32.hpp basic-dyngen-ops-x86_64.hpp basic-dyngen-ops-x86_64_macos.hpp basic-dyngen-ops-x86_64_lowmem.hpp
+ 	cp -f $< $@
+ basic-dyngen-ops-x86_32.hpp: dyngen_precompiled/basic-dyngen-ops-x86_32.hpp
+ 	cp -f $< $@
+@@ -232,7 +232,9 @@ basic-dyngen-ops-x86_64.hpp: dyngen_precompiled/basic-dyngen-ops-x86_64.hpp
+ 	cp -f $< $@
+ basic-dyngen-ops-x86_64_macos.hpp: dyngen_precompiled/basic-dyngen-ops-x86_64_macos.hpp
+ 	cp -f $< $@
+-ppc-dyngen-ops.hpp: dyngen_precompiled/ppc-dyngen-ops.hpp ppc-dyngen-ops-x86_32.hpp ppc-dyngen-ops-x86_64.hpp ppc-dyngen-ops-x86_64_macos.hpp
++basic-dyngen-ops-x86_64_lowmem.hpp: dyngen_precompiled/basic-dyngen-ops-x86_64_lowmem.hpp
++	cp -f $< $@
++ppc-dyngen-ops.hpp: dyngen_precompiled/ppc-dyngen-ops.hpp ppc-dyngen-ops-x86_32.hpp ppc-dyngen-ops-x86_64.hpp ppc-dyngen-ops-x86_64_macos.hpp ppc-dyngen-ops-x86_64_lowmem.hpp
+ 	cp -f $< $@
+ ppc-dyngen-ops-x86_32.hpp: dyngen_precompiled/ppc-dyngen-ops-x86_32.hpp
+ 	cp -f $< $@
+@@ -240,6 +242,8 @@ ppc-dyngen-ops-x86_64.hpp: dyngen_precompiled/ppc-dyngen-ops-x86_64.hpp
+ 	cp -f $< $@
+ ppc-dyngen-ops-x86_64_macos.hpp: dyngen_precompiled/ppc-dyngen-ops-x86_64_macos.hpp
+ 	cp -f $< $@
++ppc-dyngen-ops-x86_64_lowmem.hpp: dyngen_precompiled/ppc-dyngen-ops-x86_64_lowmem.hpp
++	cp -f $< $@
+ else
+ # Only GCC is supported for generating synthetic opcodes
+ $(DYNGEN): $(DYNGENOBJS)
+diff --git a/SheepShaver/src/Unix/configure.ac b/SheepShaver/src/Unix/configure.ac
+index 5e1814ee..27f8da00 100644
+--- a/SheepShaver/src/Unix/configure.ac
++++ b/SheepShaver/src/Unix/configure.ac
+@@ -31,6 +31,7 @@ esac
+ dnl Options.
+ AC_ARG_ENABLE(jit,          [  --enable-jit            enable JIT compiler [default=yes]], [WANT_JIT=$enableval], [WANT_JIT=yes])
+ AC_ARG_ENABLE(ppc-emulator, [  --enable-ppc-emulator   use the selected PowerPC emulator [default=auto]], [WANT_EMULATED_PPC=$enableval], [WANT_EMULATED_PPC=auto])
++AC_ARG_ENABLE(lowmem-redirect,[  --enable-lowmem-redirect redirect accesses to Mac memory below 0x3000, so that vm.mmap_min_addr does not need to be 0. Makes the JIT slower. Linux x86_64 only [default=no]], [WANT_LOWMEM_REDIRECT=$enableval], [WANT_LOWMEM_REDIRECT=no])
+ AC_ARG_ENABLE(fbdev-dga,    [  --enable-fbdev-dga      use direct frame buffer access via /dev/fb0 [default=yes]], [WANT_FBDEV_DGA=$enableval], [WANT_FBDEV_DGA=yes])
+ AC_ARG_ENABLE(xf86-dga,     [  --enable-xf86-dga       use the XFree86 DGA extension [default=yes]], [WANT_XF86_DGA=$enableval], [WANT_XF86_DGA=yes])
+ AC_ARG_ENABLE(xf86-vidmode, [  --enable-xf86-vidmode   use the XFree86 VidMode extension [default=yes]], [WANT_XF86_VIDMODE=$enableval], [WANT_XF86_VIDMODE=yes])
+@@ -1718,10 +1719,28 @@ if [[ "x$HAVE_IPA" = "xyes" ]]; then
+   LDFLAGS="$LDFLAGS -O3 -OPT:Olimit=0 -IPA"
+ fi
+ 
++dnl Redirect low memory accesses
++LOWMEM_REDIRECT_LDFLAGS=
++if [[ "x$WANT_LOWMEM_REDIRECT" = "xyes" ]]; then
++  case $target_os:$target_cpu in
++  linux*:x86_64) ;;
++  *) AC_MSG_ERROR([--enable-lowmem-redirect is only supported on Linux x86_64]);;
++  esac
++  if [[ "x$EMULATED_PPC" != "xyes" -o "x$WANT_ADDRESSING_MODE" != "xreal" ]]; then
++    AC_MSG_ERROR([--enable-lowmem-redirect needs the PowerPC emulator and real addressing])
++  fi
++  if [[ "x$WANT_JIT" = "xyes" -a "x$DYNGEN_CC" != "xprecompiled" ]]; then
++    AC_MSG_ERROR([--enable-lowmem-redirect needs the precompiled JIT opcodes (--with-dgcc=precompiled)])
++  fi
++  AC_DEFINE(USE_BSS_LOWMEM, 1, [Define to redirect accesses to Mac memory below 0x3000 to a buffer (Linux x86_64).])
++  dnl The opcodes contain the 32 bit address of the buffer
++  LOWMEM_REDIRECT_LDFLAGS="-no-pie "
++fi
++
+ dnl Check for linker script support
+ case $target_os:$target_cpu in
+ linux*:i?86)    LINKER_SCRIPT_FLAGS="-Wl,-T,ldscripts/linux-i386.ld";;
+-linux*:x86_64)  LINKER_SCRIPT_FLAGS="-Wl,-T,ldscripts/linux-x86_64.ld";;
++linux*:x86_64)  LINKER_SCRIPT_FLAGS="${LOWMEM_REDIRECT_LDFLAGS}-Wl,-T,ldscripts/linux-x86_64.ld";;
+ linux*:powerpc) LINKER_SCRIPT_FLAGS="-Wl,-T,ldscripts/linux-ppc.ld";;
+ netbsd*:i?86)   LINKER_SCRIPT_FLAGS="-Wl,-T,ldscripts/linux-i386.ld";;
+ freebsd*:i?86)  LINKER_SCRIPT_FLAGS="-Wl,-T,ldscripts/freebsd-i386.ld";;
+@@ -1750,6 +1769,9 @@ if [[ -n "$LINKER_SCRIPT_FLAGS" ]]; then
+ fi
+ AC_TRANSLATE_DEFINE(HAVE_LINKER_SCRIPT, "$ac_cv_linker_script_works",
+   [Define if there is a linker script to relocate the executable above 0x70000000.])
++if [[ "x$WANT_LOWMEM_REDIRECT" = "xyes" -a -z "$LINKER_SCRIPT_FLAGS" ]]; then
++  AC_MSG_ERROR([--enable-lowmem-redirect needs a working linker script])
++fi
+ 
+ dnl Generate Makefile.
+ AC_SUBST(PERL)
+@@ -1788,6 +1810,7 @@ echo ESD sound support ................ : $WANT_ESD
+ echo GTK user interface ............... : $WANT_GTK
+ echo mon debugger support ............. : $WANT_MON
+ echo Addressing mode .................. : $WANT_ADDRESSING_MODE
++echo Redirect low memory accesses ..... : $WANT_LOWMEM_REDIRECT
+ echo Bad memory access recovery type .. : $sigsegv_recovery
+ echo
+ echo "Configuration done. Now type \"make\"."
+diff --git a/SheepShaver/src/Unix/dyngen_precompiled/basic-dyngen-ops-x86_64_macos.hpp b/SheepShaver/src/Unix/dyngen_precompiled/basic-dyngen-ops-x86_64_lowmem.hpp
+similarity index 89%
+copy from SheepShaver/src/Unix/dyngen_precompiled/basic-dyngen-ops-x86_64_macos.hpp
+copy to SheepShaver/src/Unix/dyngen_precompiled/basic-dyngen-ops-x86_64_lowmem.hpp
+index 8c9578be..e4fbb4c7 100644
 --- a/SheepShaver/src/Unix/dyngen_precompiled/basic-dyngen-ops-x86_64_macos.hpp
-+++ b/SheepShaver/src/Unix/dyngen_precompiled/basic-dyngen-ops-x86_64_macos.hpp
-@@ -1,25 +1,26 @@
++++ b/SheepShaver/src/Unix/dyngen_precompiled/basic-dyngen-ops-x86_64_lowmem.hpp
+@@ -1,28 +1,26 @@
  #define ADD_RAX_RCX 0x01,0xc8
  #define ADD_RDX_RCX 0x01,0xca
  #define ADD_RAX_RDX 0x01,0xd0
-+#ifdef USE_BSS_LOWMEM
-+/* Only page zero is relocated, Kernel Data is mapped at its Mac address.
++/* Variant of the macOS opcodes for --enable-lowmem-redirect.
++   Only page zero is redirected, Kernel Data is mapped at its Mac address.
 +   lea esi,[eax+gZeroPage]; cmp eax,0x3000; cmovb eax,esi
 +   No jump on purpose: this is part of nearly every memory access. Large
 +   programs have more of these than the CPU can predict jumps for, and get
 +   several times slower with one. The opcodes do not use esi otherwise.
 +   The sizes and offsets in the opcodes below depend on the lengths of these
-+   (14 and 15 bytes), so they do not fit the macOS variants anymore. */
++   (14 and 15 bytes). */
  #define TRANS_RAX \
 -	0x48,0x3D,0x00,0x30,0x00,0x00,\
 -	0x72,0x16,\
@@ -226,13 +287,14 @@ index 8c9578b..eadec9f 100644
 +	0x8D,0xB2,0x00,0x00,0x00,0x00,\
 +	0x81,0xFA,0x00,0x30,0x00,0x00,\
 +	0x0F,0x42,0xD6
-+#else
-+#error "opcodes are adapted to USE_BSS_LOWMEM"
-+#endif
  
  #ifdef DYNGEN_IMPL
- extern uint8 gZeroPage[0x3000], gKernelData[0x2000];
-@@ -1355,10 +1356,9 @@ DEFINE_GEN(gen_op_load_u8_T0_T1_0,void,(void))
+-extern uint8 gZeroPage[0x3000], gKernelData[0x2000];
++extern uint8 gZeroPage[0x3000];
+ #endif
+ 
+ #ifndef DEFINE_CST
+@@ -1355,10 +1353,9 @@ DEFINE_GEN(gen_op_load_u8_T0_T1_0,void,(void))
         TRANS_RAX,
         0x44, 0x0f, 0xb6, 0x20, 
      };
@@ -246,7 +308,7 @@ index 8c9578b..eadec9f 100644
  }
  #endif
  
-@@ -1371,10 +1371,9 @@ DEFINE_GEN(gen_op_store_8_T0_T1_0,void,(void))
+@@ -1371,10 +1368,9 @@ DEFINE_GEN(gen_op_store_8_T0_T1_0,void,(void))
         TRANS_RAX,
         0x44, 0x88, 0x20, 
      };
@@ -260,7 +322,7 @@ index 8c9578b..eadec9f 100644
  }
  #endif
  
-@@ -1388,10 +1387,9 @@ DEFINE_GEN(gen_op_load_s16_T0_T1_0,void,(void))
+@@ -1388,10 +1384,9 @@ DEFINE_GEN(gen_op_load_s16_T0_T1_0,void,(void))
         0x0f, 0xb7, 0x00, 
         0x66, 0xc1, 0xc0, 0x08, 0x44, 0x0f, 0xbf, 0xe0
      };
@@ -274,7 +336,7 @@ index 8c9578b..eadec9f 100644
  }
  #endif
  
-@@ -1405,10 +1403,9 @@ DEFINE_GEN(gen_op_load_s32_T0_T1_0,void,(void))
+@@ -1405,10 +1400,9 @@ DEFINE_GEN(gen_op_load_s32_T0_T1_0,void,(void))
         0x8b, 0x00, 
         0x41, 0x89, 0xc4, 0x41, 0x0f, 0xcc
      };
@@ -288,7 +350,7 @@ index 8c9578b..eadec9f 100644
  }
  #endif
  
-@@ -1448,10 +1445,9 @@ DEFINE_GEN(gen_op_load_u16_T0_T1_0,void,(void))
+@@ -1448,10 +1442,9 @@ DEFINE_GEN(gen_op_load_u16_T0_T1_0,void,(void))
         0x0f, 0xb7, 0x00, 
         0x66, 0xc1, 0xc0, 0x08, 0x44, 0x0f, 0xb7, 0xe0
      };
@@ -302,7 +364,7 @@ index 8c9578b..eadec9f 100644
  }
  #endif
  
-@@ -1465,10 +1461,9 @@ DEFINE_GEN(gen_op_load_u32_T0_T1_0,void,(void))
+@@ -1465,10 +1458,9 @@ DEFINE_GEN(gen_op_load_u32_T0_T1_0,void,(void))
         0x8b, 0x00, 
         0x41, 0x89, 0xc4, 0x41, 0x0f, 0xcc
      };
@@ -316,7 +378,7 @@ index 8c9578b..eadec9f 100644
  }
  #endif
  
-@@ -1481,10 +1476,9 @@ DEFINE_GEN(gen_op_load_u8_T0_T1_T2,void,(void))
+@@ -1481,10 +1473,9 @@ DEFINE_GEN(gen_op_load_u8_T0_T1_T2,void,(void))
         TRANS_RAX,
         0x44, 0x0f, 0xb6, 0x20, 
      };
@@ -330,7 +392,7 @@ index 8c9578b..eadec9f 100644
  }
  #endif
  
-@@ -1498,11 +1492,10 @@ DEFINE_GEN(gen_op_load_u8_T0_T1_im,void,(long param1))
+@@ -1498,11 +1489,10 @@ DEFINE_GEN(gen_op_load_u8_T0_T1_im,void,(long param1))
         TRANS_RAX,
         0x44, 0x0f, 0xb6, 0x20,
      };
@@ -345,7 +407,7 @@ index 8c9578b..eadec9f 100644
  }
  #endif
  
-@@ -1515,10 +1508,9 @@ DEFINE_GEN(gen_op_store_16_T0_T1_0,void,(void))
+@@ -1515,10 +1505,9 @@ DEFINE_GEN(gen_op_store_16_T0_T1_0,void,(void))
         TRANS_RDX,
         0x66, 0x89, 0x02, 
      };
@@ -359,7 +421,7 @@ index 8c9578b..eadec9f 100644
  }
  #endif
  
-@@ -1531,10 +1523,9 @@ DEFINE_GEN(gen_op_store_32_T0_T1_0,void,(void))
+@@ -1531,10 +1520,9 @@ DEFINE_GEN(gen_op_store_32_T0_T1_0,void,(void))
         TRANS_RAX,
         0x89, 0x10, 
      };
@@ -373,7 +435,7 @@ index 8c9578b..eadec9f 100644
  }
  #endif
  
-@@ -1547,10 +1538,9 @@ DEFINE_GEN(gen_op_store_8_T0_T1_T2,void,(void))
+@@ -1547,10 +1535,9 @@ DEFINE_GEN(gen_op_store_8_T0_T1_T2,void,(void))
         TRANS_RAX,
         0x44, 0x88, 0x20, 
      };
@@ -387,7 +449,7 @@ index 8c9578b..eadec9f 100644
  }
  #endif
  
-@@ -1564,11 +1554,10 @@ DEFINE_GEN(gen_op_store_8_T0_T1_im,void,(long param1))
+@@ -1564,11 +1551,10 @@ DEFINE_GEN(gen_op_store_8_T0_T1_im,void,(long param1))
         TRANS_RAX,
         0x44, 0x88, 0x20,
      };
@@ -402,7 +464,7 @@ index 8c9578b..eadec9f 100644
  }
  #endif
  
-@@ -1582,10 +1571,9 @@ DEFINE_GEN(gen_op_load_s16_T0_T1_T2,void,(void))
+@@ -1582,10 +1568,9 @@ DEFINE_GEN(gen_op_load_s16_T0_T1_T2,void,(void))
         0x0f, 0xb7, 0x00, 
         0x66, 0xc1, 0xc0, 0x08, 0x44, 0x0f, 0xbf, 0xe0
      };
@@ -416,7 +478,7 @@ index 8c9578b..eadec9f 100644
  }
  #endif
  
-@@ -1600,11 +1588,10 @@ DEFINE_GEN(gen_op_load_s16_T0_T1_im,void,(long param1))
+@@ -1600,11 +1585,10 @@ DEFINE_GEN(gen_op_load_s16_T0_T1_im,void,(long param1))
         0x0f, 0xb7, 0x00,
         0x66, 0xc1, 0xc0, 0x08, 0x44, 0x0f, 0xbf, 0xe0
      };
@@ -431,7 +493,7 @@ index 8c9578b..eadec9f 100644
  }
  #endif
  
-@@ -1618,10 +1605,9 @@ DEFINE_GEN(gen_op_load_s32_T0_T1_T2,void,(void))
+@@ -1618,10 +1602,9 @@ DEFINE_GEN(gen_op_load_s32_T0_T1_T2,void,(void))
         0x8b, 0x00, 
         0x41, 0x89, 0xc4, 0x41, 0x0f, 0xcc
      };
@@ -445,7 +507,7 @@ index 8c9578b..eadec9f 100644
  }
  #endif
  
-@@ -1636,11 +1622,10 @@ DEFINE_GEN(gen_op_load_s32_T0_T1_im,void,(long param1))
+@@ -1636,11 +1619,10 @@ DEFINE_GEN(gen_op_load_s32_T0_T1_im,void,(long param1))
         0x8b, 0x00,
         0x41, 0x89, 0xc4, 0x41, 0x0f, 0xcc
      };
@@ -460,7 +522,7 @@ index 8c9578b..eadec9f 100644
  }
  #endif
  
-@@ -1654,10 +1639,9 @@ DEFINE_GEN(gen_op_load_u16_T0_T1_T2,void,(void))
+@@ -1654,10 +1636,9 @@ DEFINE_GEN(gen_op_load_u16_T0_T1_T2,void,(void))
         0x0f, 0xb7, 0x00, 
         0x66, 0xc1, 0xc0, 0x08, 0x44, 0x0f, 0xb7, 0xe0
      };
@@ -474,7 +536,7 @@ index 8c9578b..eadec9f 100644
  }
  #endif
  
-@@ -1672,11 +1656,10 @@ DEFINE_GEN(gen_op_load_u16_T0_T1_im,void,(long param1))
+@@ -1672,11 +1653,10 @@ DEFINE_GEN(gen_op_load_u16_T0_T1_im,void,(long param1))
         0x0f, 0xb7, 0x00,
         0x66, 0xc1, 0xc0, 0x08, 0x44, 0x0f, 0xb7, 0xe0
      };
@@ -489,7 +551,7 @@ index 8c9578b..eadec9f 100644
  }
  #endif
  
-@@ -1690,10 +1673,9 @@ DEFINE_GEN(gen_op_load_u32_T0_T1_T2,void,(void))
+@@ -1690,10 +1670,9 @@ DEFINE_GEN(gen_op_load_u32_T0_T1_T2,void,(void))
         0x8b, 0x00, 
         0x41, 0x89, 0xc4, 0x41, 0x0f, 0xcc
      };
@@ -503,7 +565,7 @@ index 8c9578b..eadec9f 100644
  }
  #endif
  
-@@ -1708,11 +1690,10 @@ DEFINE_GEN(gen_op_load_u32_T0_T1_im,void,(long param1))
+@@ -1708,11 +1687,10 @@ DEFINE_GEN(gen_op_load_u32_T0_T1_im,void,(long param1))
         0x8b, 0x00,
         0x41, 0x89, 0xc4, 0x41, 0x0f, 0xcc
      };
@@ -518,7 +580,7 @@ index 8c9578b..eadec9f 100644
  }
  #endif
  
-@@ -1725,10 +1706,9 @@ DEFINE_GEN(gen_op_store_16_T0_T1_T2,void,(void))
+@@ -1725,10 +1703,9 @@ DEFINE_GEN(gen_op_store_16_T0_T1_T2,void,(void))
         TRANS_RDX,
         0x66, 0x89, 0x02, 
      };
@@ -532,7 +594,7 @@ index 8c9578b..eadec9f 100644
  }
  #endif
  
-@@ -1743,11 +1723,10 @@ DEFINE_GEN(gen_op_store_16_T0_T1_im,void,(long param1))
+@@ -1743,11 +1720,10 @@ DEFINE_GEN(gen_op_store_16_T0_T1_im,void,(long param1))
         TRANS_RAX,
         0x66, 0x89, 0x10,
      };
@@ -547,7 +609,7 @@ index 8c9578b..eadec9f 100644
  }
  #endif
  
-@@ -1760,10 +1739,9 @@ DEFINE_GEN(gen_op_store_32_T0_T1_T2,void,(void))
+@@ -1760,10 +1736,9 @@ DEFINE_GEN(gen_op_store_32_T0_T1_T2,void,(void))
         TRANS_RDX,
         0x89, 0x0a, 
      };
@@ -561,7 +623,7 @@ index 8c9578b..eadec9f 100644
  }
  #endif
  
-@@ -1778,11 +1756,10 @@ DEFINE_GEN(gen_op_store_32_T0_T1_im,void,(long param1))
+@@ -1778,11 +1753,10 @@ DEFINE_GEN(gen_op_store_32_T0_T1_im,void,(long param1))
         TRANS_RAX,
         0x89, 0x08,
      };
@@ -577,32 +639,37 @@ index 8c9578b..eadec9f 100644
  #endif
  
 diff --git a/SheepShaver/src/Unix/dyngen_precompiled/basic-dyngen-ops.hpp b/SheepShaver/src/Unix/dyngen_precompiled/basic-dyngen-ops.hpp
-index 7738d34..7c9c04a 100644
+index 7738d341..e686ad04 100644
 --- a/SheepShaver/src/Unix/dyngen_precompiled/basic-dyngen-ops.hpp
 +++ b/SheepShaver/src/Unix/dyngen_precompiled/basic-dyngen-ops.hpp
-@@ -1,5 +1,5 @@
+@@ -1,6 +1,8 @@
  #if defined(__x86_64__)
--#ifdef __APPLE__
-+#if defined(__APPLE__) || defined(USE_BSS_LOWMEM)
+ #ifdef __APPLE__
  	#include "basic-dyngen-ops-x86_64_macos.hpp"
++#elif defined(USE_BSS_LOWMEM)
++	#include "basic-dyngen-ops-x86_64_lowmem.hpp"
  #else
  	#include "basic-dyngen-ops-x86_64.hpp"
-diff --git a/SheepShaver/src/Unix/dyngen_precompiled/ppc-dyngen-ops-x86_64_macos.hpp b/SheepShaver/src/Unix/dyngen_precompiled/ppc-dyngen-ops-x86_64_macos.hpp
-index 8aaea1c..fe79efb 100644
+ #endif
+diff --git a/SheepShaver/src/Unix/dyngen_precompiled/ppc-dyngen-ops-x86_64_macos.hpp b/SheepShaver/src/Unix/dyngen_precompiled/ppc-dyngen-ops-x86_64_lowmem.hpp
+similarity index 98%
+copy from SheepShaver/src/Unix/dyngen_precompiled/ppc-dyngen-ops-x86_64_macos.hpp
+copy to SheepShaver/src/Unix/dyngen_precompiled/ppc-dyngen-ops-x86_64_lowmem.hpp
+index 8aaea1c0..0973ac1c 100644
 --- a/SheepShaver/src/Unix/dyngen_precompiled/ppc-dyngen-ops-x86_64_macos.hpp
-+++ b/SheepShaver/src/Unix/dyngen_precompiled/ppc-dyngen-ops-x86_64_macos.hpp
-@@ -1,25 +1,26 @@
++++ b/SheepShaver/src/Unix/dyngen_precompiled/ppc-dyngen-ops-x86_64_lowmem.hpp
+@@ -1,28 +1,26 @@
  #define ADD_RAX_RCX 0x01,0xc8
  #define ADD_RDX_RCX 0x01,0xca
  #define ADD_RAX_RDX 0x01,0xd0
-+#ifdef USE_BSS_LOWMEM
-+/* Only page zero is relocated, Kernel Data is mapped at its Mac address.
++/* Variant of the macOS opcodes for --enable-lowmem-redirect.
++   Only page zero is redirected, Kernel Data is mapped at its Mac address.
 +   lea esi,[eax+gZeroPage]; cmp eax,0x3000; cmovb eax,esi
 +   No jump on purpose: this is part of nearly every memory access. Large
 +   programs have more of these than the CPU can predict jumps for, and get
 +   several times slower with one. The opcodes do not use esi otherwise.
 +   The sizes and offsets in the opcodes below depend on the lengths of these
-+   (14 and 15 bytes), so they do not fit the macOS variants anymore. */
++   (14 and 15 bytes). */
  #define TRANS_RAX \
 -	0x48,0x3D,0x00,0x30,0x00,0x00,\
 -	0x72,0x16,\
@@ -628,13 +695,14 @@ index 8aaea1c..fe79efb 100644
 +	0x8D,0xB2,0x00,0x00,0x00,0x00,\
 +	0x81,0xFA,0x00,0x30,0x00,0x00,\
 +	0x0F,0x42,0xD6
-+#else
-+#error "opcodes are adapted to USE_BSS_LOWMEM"
-+#endif
  
  #ifdef DYNGEN_IMPL
- extern uint8 gZeroPage[0x3000], gKernelData[0x2000];
-@@ -10456,14 +10457,11 @@ DEFINE_GEN(gen_op_load_vect_VD_T0,void,(void))
+-extern uint8 gZeroPage[0x3000], gKernelData[0x2000];
++extern uint8 gZeroPage[0x3000];
+ #endif
+ 
+ #ifndef DEFINE_CST
+@@ -10456,14 +10454,11 @@ DEFINE_GEN(gen_op_load_vect_VD_T0,void,(void))
         0x0f, 0xc8, 0x41, 0x89, 0x47, 0x08, 0x83, 0xc2, 0x0c, 0x89, 0xd2, 0x8b,
         0x02, 0x0f, 0xc8, 0x41, 0x89, 0x47, 0x0c
      };
@@ -654,7 +722,7 @@ index 8aaea1c..fe79efb 100644
  }
  #endif
  
-@@ -10477,10 +10475,9 @@ DEFINE_GEN(gen_op_load_word_VD_T0,void,(void))
+@@ -10477,10 +10472,9 @@ DEFINE_GEN(gen_op_load_word_VD_T0,void,(void))
         0x8b, 0x00, 
         0x0f, 0xc8, 0xc1, 0xea, 0x02, 0x83, 0xe2, 0x03, 0x41, 0x89, 0x04, 0x97
      };
@@ -668,7 +736,7 @@ index 8aaea1c..fe79efb 100644
  }
  #endif
  
-@@ -10550,14 +10547,11 @@ DEFINE_GEN(gen_op_store_vect_VD_T0,void,(void))
+@@ -10550,14 +10544,11 @@ DEFINE_GEN(gen_op_store_vect_VD_T0,void,(void))
         0x41, 0x8b, 0x47, 0x0c, 0x0f, 0xc8, 0x83, 0xc1, 0x0c, 0x89, 0xc9, 0x89,
         0x01
      };
@@ -688,7 +756,7 @@ index 8aaea1c..fe79efb 100644
  }
  #endif
  
-@@ -10571,10 +10565,9 @@ DEFINE_GEN(gen_op_store_word_VD_T0,void,(void))
+@@ -10571,10 +10562,9 @@ DEFINE_GEN(gen_op_store_word_VD_T0,void,(void))
         TRANS_RAX,
         0x89, 0x10, 
      };
@@ -702,7 +770,7 @@ index 8aaea1c..fe79efb 100644
  }
  #endif
  
-@@ -10758,10 +10751,9 @@ DEFINE_GEN(gen_op_load_double_FD_T1_0,void,(void))
+@@ -10758,10 +10748,9 @@ DEFINE_GEN(gen_op_load_double_FD_T1_0,void,(void))
         0x48, 0x8b, 0x00, 
         0x48, 0x0f, 0xc8, 0x48, 0x89, 0x85, 0xa8, 0x08, 0x10, 0x00
      };
@@ -716,7 +784,7 @@ index 8aaea1c..fe79efb 100644
  }
  #endif
  
-@@ -10777,10 +10769,9 @@ DEFINE_GEN(gen_op_load_single_FD_T1_0,void,(void))
+@@ -10777,10 +10766,9 @@ DEFINE_GEN(gen_op_load_single_FD_T1_0,void,(void))
         0xf3, 0x0f, 0x5a, 0xc0, 0xf2, 0x0f, 0x11, 0x44, 0x24, 0xf8, 0x48, 0x8b,
         0x44, 0x24, 0xf8, 0x48, 0x89, 0x85, 0xa8, 0x08, 0x10, 0x00
      };
@@ -730,7 +798,7 @@ index 8aaea1c..fe79efb 100644
  }
  #endif
  
-@@ -10948,10 +10939,9 @@ DEFINE_GEN(gen_op_load_double_FD_T1_T2,void,(void))
+@@ -10948,10 +10936,9 @@ DEFINE_GEN(gen_op_load_double_FD_T1_T2,void,(void))
         0x48, 0x8b, 0x00, 
         0x48, 0x0f, 0xc8, 0x48, 0x89, 0x85, 0xa8, 0x08, 0x10, 0x00
      };
@@ -744,7 +812,7 @@ index 8aaea1c..fe79efb 100644
  }
  #endif
  
-@@ -10966,11 +10956,10 @@ DEFINE_GEN(gen_op_load_double_FD_T1_im,void,(long param1))
+@@ -10966,11 +10953,10 @@ DEFINE_GEN(gen_op_load_double_FD_T1_im,void,(long param1))
         0x48, 0x8b, 0x00,
         0x48, 0x0f, 0xc8, 0x48, 0x89, 0x85, 0xa8, 0x08, 0x10, 0x00
      };
@@ -759,7 +827,7 @@ index 8aaea1c..fe79efb 100644
  }
  #endif
  
-@@ -10986,10 +10975,9 @@ DEFINE_GEN(gen_op_load_single_FD_T1_T2,void,(void))
+@@ -10986,10 +10972,9 @@ DEFINE_GEN(gen_op_load_single_FD_T1_T2,void,(void))
         0xf3, 0x0f, 0x5a, 0xc0, 0xf2, 0x0f, 0x11, 0x44, 0x24, 0xf8, 0x48, 0x8b,
         0x44, 0x24, 0xf8, 0x48, 0x89, 0x85, 0xa8, 0x08, 0x10, 0x00
      };
@@ -773,7 +841,7 @@ index 8aaea1c..fe79efb 100644
  }
  #endif
  
-@@ -11006,11 +10994,10 @@ DEFINE_GEN(gen_op_load_single_FD_T1_im,void,(long param1))
+@@ -11006,11 +10991,10 @@ DEFINE_GEN(gen_op_load_single_FD_T1_im,void,(long param1))
         0xf3, 0x0f, 0x5a, 0xc0, 0xf2, 0x0f, 0x11, 0x44, 0x24, 0xf8, 0x48, 0x8b,
         0x44, 0x24, 0xf8, 0x48, 0x89, 0x85, 0xa8, 0x08, 0x10, 0x00
      };
@@ -788,7 +856,7 @@ index 8aaea1c..fe79efb 100644
  }
  #endif
  
-@@ -11023,10 +11010,9 @@ DEFINE_GEN(gen_op_store_double_F0_T1_0,void,(void))
+@@ -11023,10 +11007,9 @@ DEFINE_GEN(gen_op_store_double_F0_T1_0,void,(void))
         TRANS_RDX,
         0x48, 0x89, 0x02, 
      };
@@ -802,7 +870,7 @@ index 8aaea1c..fe79efb 100644
  }
  #endif
  
-@@ -11045,10 +11031,9 @@ DEFINE_GEN(gen_op_store_single_F0_T1_0,void,(void))
+@@ -11045,10 +11028,9 @@ DEFINE_GEN(gen_op_store_single_F0_T1_0,void,(void))
         TRANS_RAX,
         0x89, 0x10, 
      };
@@ -816,7 +884,7 @@ index 8aaea1c..fe79efb 100644
  }
  #endif
  
-@@ -11121,10 +11106,9 @@ DEFINE_GEN(gen_op_store_double_F0_T1_T2,void,(void))
+@@ -11121,10 +11103,9 @@ DEFINE_GEN(gen_op_store_double_F0_T1_T2,void,(void))
         TRANS_RDX,
         0x48, 0x89, 0x02, 
      };
@@ -830,7 +898,7 @@ index 8aaea1c..fe79efb 100644
  }
  #endif
  
-@@ -11139,11 +11123,10 @@ DEFINE_GEN(gen_op_store_double_F0_T1_im,void,(long param1))
+@@ -11139,11 +11120,10 @@ DEFINE_GEN(gen_op_store_double_F0_T1_im,void,(long param1))
         TRANS_RDX,
         0x48, 0x89, 0x02,
      };
@@ -845,7 +913,7 @@ index 8aaea1c..fe79efb 100644
  }
  #endif
  
-@@ -11183,11 +11166,10 @@ DEFINE_GEN(gen_op_store_single_F0_T1_im,void,(long param1))
+@@ -11183,11 +11163,10 @@ DEFINE_GEN(gen_op_store_single_F0_T1_im,void,(long param1))
         TRANS_RAX,
         0x89, 0x08,
      };
@@ -861,35 +929,35 @@ index 8aaea1c..fe79efb 100644
  #endif
  
 diff --git a/SheepShaver/src/Unix/dyngen_precompiled/ppc-dyngen-ops.hpp b/SheepShaver/src/Unix/dyngen_precompiled/ppc-dyngen-ops.hpp
-index 5ea317c..191472c 100644
+index 5ea317c5..1fa0baab 100644
 --- a/SheepShaver/src/Unix/dyngen_precompiled/ppc-dyngen-ops.hpp
 +++ b/SheepShaver/src/Unix/dyngen_precompiled/ppc-dyngen-ops.hpp
-@@ -1,5 +1,5 @@
+@@ -1,6 +1,8 @@
  #if defined(__x86_64__)
--#ifdef __APPLE__
-+#if defined(__APPLE__) || defined(USE_BSS_LOWMEM)
+ #ifdef __APPLE__
  	#include "ppc-dyngen-ops-x86_64_macos.hpp"
++#elif defined(USE_BSS_LOWMEM)
++	#include "ppc-dyngen-ops-x86_64_lowmem.hpp"
  #else
  	#include "ppc-dyngen-ops-x86_64.hpp"
+ #endif
 diff --git a/SheepShaver/src/Unix/main_unix.cpp b/SheepShaver/src/Unix/main_unix.cpp
-index 9078cbe..2ffdac5 100644
+index 1baec1f5..f142de62 100644
 --- a/SheepShaver/src/Unix/main_unix.cpp
 +++ b/SheepShaver/src/Unix/main_unix.cpp
-@@ -273,7 +273,7 @@ uintptr SheepMem::data;						// Top of SheepShaver data (stack like storage)
+@@ -212,6 +212,8 @@ char* vde_sock;
  
- 
- // Prototypes
--#if !(defined(__APPLE__) && defined(__x86_64__)) && !defined(USE_BSS_LOWMEM)
-+#if !(defined(__APPLE__) && defined(__x86_64__))
- static bool kernel_data_init(void);
- static bool shm_map_address(int kernel_area, uint32 addr);
+ #if defined(__APPLE__) && defined(__x86_64__) || defined(MEM_BULK)
+ uint8 gZeroPage[0x3000], gKernelData[0x2000];
++#elif defined(USE_BSS_LOWMEM)
++uint8 gZeroPage[0x3000];
  #endif
-@@ -732,10 +732,17 @@ static bool init_sdl()
- 	assert(sdl_flags != 0);
+ 
+ // Global variables
+@@ -733,9 +735,16 @@ static bool init_sdl()
  
  #ifdef USE_SDL_VIDEO
--#if REAL_ADDRESSING && defined(__linux__) && !defined(USE_BSS_LOWMEM)
-+#if REAL_ADDRESSING && defined(__linux__)
+ #if REAL_ADDRESSING && defined(__linux__)
 +#ifdef USE_BSS_LOWMEM
 +	// Page zero is not mapped, so Wayland works. Ask for it: SDL2 prefers X11, and
 +	// so does SDL3 if the compositor lacks fifo-v1.
@@ -903,44 +971,64 @@ index 9078cbe..2ffdac5 100644
  #endif
  
  	// Don't let SDL block the screensaver
-@@ -1028,7 +1035,7 @@ int main(int argc, char **argv)
- 		goto quit;
- 	}
- 
--#if !(defined(__APPLE__) && defined(__x86_64__) || defined(MEM_BULK) || defined(USE_BSS_LOWMEM))
-+#if !(defined(__APPLE__) && defined(__x86_64__) || defined(MEM_BULK))
+@@ -1032,6 +1041,13 @@ int main(int argc, char **argv)
  	// Create areas for Kernel Data
  	if (!kernel_data_init())
  		goto quit;
-@@ -1357,7 +1364,7 @@ static void Quit(void)
- 	exit(0);
- }
- 
--#if !(defined(__APPLE__) && defined(__x86_64__)) && !defined(USE_BSS_LOWMEM)
-+#if !(defined(__APPLE__) && defined(__x86_64__))
- /*
-  *  Initialize Kernel Data segments
++#endif
++#if defined(USE_BSS_LOWMEM)
++	// The JIT opcodes contain its address as a signed 32 bit value
++	if ((uintptr)gZeroPage >= 0x7fff0000UL) {
++		fprintf(stderr, "FATAL: gZeroPage (%p) placed above 0x7fff0000; linker script required\n", gZeroPage);
++		goto quit;
++	}
+ #endif
+ 	kernel_data = (KernelData *)Mac2HostAddr(KERNEL_DATA_BASE);
+ 	emulator_data = &kernel_data->ed;
+@@ -1074,7 +1090,7 @@ int main(int argc, char **argv)
+ 	}
+ 	memory_mapped_from_zero = false;
+ 	ram_rom_areas_contiguous = false;
+-#if REAL_ADDRESSING && HAVE_LINKER_SCRIPT
++#if REAL_ADDRESSING && HAVE_LINKER_SCRIPT && !defined(USE_BSS_LOWMEM)
+ 	if (vm_mac_acquire_fixed(0, RAMSize) == 0) {
+ 		D(bug("Could allocate RAM from 0x0000\n"));
+ 		RAMBase = 0;
+@@ -1083,7 +1099,7 @@ int main(int argc, char **argv)
+ 	}
+ #endif
+ 	if (!memory_mapped_from_zero) {
+-#if !defined(PAGEZERO_HACK) && !defined(MEM_BULK)
++#if !defined(PAGEZERO_HACK) && !defined(MEM_BULK) && !defined(USE_BSS_LOWMEM)
+ 		// Create Low Memory area (0x0000..0x3000)
+ 		if (vm_mac_acquire_fixed(0, 0x3000) < 0) {
+ 			snprintf(str, sizeof(str), GetString(STR_LOW_MEM_MMAP_ERR), strerror(errno));
+diff --git a/SheepShaver/src/kpx_cpu/src/cpu/jit/amd64/dyngen-target-exec.h b/SheepShaver/src/kpx_cpu/src/cpu/jit/amd64/dyngen-target-exec.h
+index 14b070d0..5034826d 100644
+--- a/SheepShaver/src/kpx_cpu/src/cpu/jit/amd64/dyngen-target-exec.h
++++ b/SheepShaver/src/kpx_cpu/src/cpu/jit/amd64/dyngen-target-exec.h
+@@ -30,7 +30,7 @@ enum {
+  * Use of rbx register with gcc 4.2 on Mac OS 10.6
+  * does not produce usable code. Just use r12 to r15.
   */
-@@ -1397,7 +1404,7 @@ static bool shm_map_address(int kernel_area, uint32 addr)
- 	void *kernel_addr = Mac2HostAddr(addr);
- 	return shmat(kernel_area, kernel_addr, 0) == kernel_addr;
- }
--#endif  // !(defined(__APPLE__) && defined(__x86_64__)) && !defined(USE_BSS_LOWMEM)
-+#endif  // !(defined(__APPLE__) && defined(__x86_64__))
+-#if (defined(__APPLE__) && defined(__MACH__))
++#if (defined(__APPLE__) && defined(__MACH__)) || defined(USE_BSS_LOWMEM)
  
- 
- /*
+ #define AREG1 "r12"
+   AREG1_ID = 12,
 diff --git a/SheepShaver/src/kpx_cpu/src/cpu/vm.hpp b/SheepShaver/src/kpx_cpu/src/cpu/vm.hpp
-index a22af92..a0fb692 100755
+index e60bc85d..6d65a124 100755
 --- a/SheepShaver/src/kpx_cpu/src/cpu/vm.hpp
 +++ b/SheepShaver/src/kpx_cpu/src/cpu/vm.hpp
-@@ -213,7 +213,9 @@ static inline uint8 * vm_do_get_real_address(vm_addr_t addr)
+@@ -208,7 +208,10 @@ const uintptr VMBaseDiff = NATMEM_OFFSET;
+ static inline uint8 * vm_do_get_real_address(vm_addr_t addr)
+ {
+ 	uintptr a = vm_wrap_address(addr);
+-#if defined(__APPLE__) && defined(__x86_64__) || defined(MEM_BULK)
++#ifdef USE_BSS_LOWMEM
++	extern uint8 gZeroPage[0x3000];
++	if (a < 0x3000) return &gZeroPage[a];
++#elif defined(__APPLE__) && defined(__x86_64__) || defined(MEM_BULK)
+ 	extern uint8 gZeroPage[0x3000], gKernelData[0x2000];
  #ifndef MEM_BULK
  	if (a < 0x3000) return &gZeroPage[a];
- #endif
-+#ifndef USE_BSS_LOWMEM
- 	if ((a & ~0x1fff) == 0x68ffe000 || (a & ~0x1fff) == 0x5fffe000) return &gKernelData[a & 0x1fff];
-+#endif
- #endif
- 	return (uint8 *)(VMBaseDiff + a);
- }

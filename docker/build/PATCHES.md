@@ -53,13 +53,30 @@ They also print the SDL video driver in use to the terminal.
 
 **Cost:** redirecting makes JIT memory accesses slower. See the [MacBench 5 results](#macbench-5-results). In a synthetic test with a lot of memory accesses, code takes about 25% longer. Code without memory accesses is not affected. The address check deliberately contains no jump: large programs have more checks than the CPU can predict jumps for, and with a jump the same test took up to four times as long. Because of this cost, the x86_64 AppImage contains both binaries, and a dialog on startup lets users choose.
 
-**Origin:** patch 5 is by [guimaraeslucas](https://github.com/guimaraeslucas), proposed upstream as [macemu #343](https://github.com/kanjitalk755/macemu/pull/343). We took it from [Zac-OS-9](https://github.com/chromasystemprofessional/Zac-OS-9/tree/main/emulation/patches), whose copy lacks the switch to the redirecting opcodes. We only updated one context line. Patch 6 was written for this repository.
+**Origin:** patch 5 is the work of [guimaraeslucas](https://github.com/guimaraeslucas), patch 6 was written for this repository and builds on it. See [Sources and our changes](#sources-and-our-changes).
 **Upstream status:** #343 was declined on 2026-12-21 because of the speed cost, and because Linux has a workaround (changing the system settings). Expect to maintain both patches here.
 **Can be dropped when:** upstream runs on x86_64 Linux without mapping page zero.
 
 i386 has no patched binary and always needs access to low memory.
 
 **Building without them:** `sudo SKIP_LOWMEM_PATCHES=y ./compile x86_64` leaves out the second binary. The dialog then only offers ways to allow low memory access, as on i386.
+
+### Sources and our changes
+
+The original is [macemu pull request #343](https://github.com/kanjitalk755/macemu/pull/343) by guimaraeslucas, which adds 278 lines and removes 26. We took it from the copy in [Zac-OS-9](https://github.com/chromasystemprofessional/Zac-OS-9/blob/main/emulation/patches/sheepshaver-linux-x86_64-jit.patch). That copy lacks four changed lines of the pull request, which switch Linux to the redirecting opcodes.
+
+| Patch | Lines added / removed | Source |
+|---|---|---|
+| 5, `jit` | 276 / 24 | Pull request #343, all of it except those four lines. Every added and removed line is unchanged. We only updated line numbers and one context line to match current upstream. |
+| 6, `lowmem` | 284 / 259 | Ours, except for the four missing lines of #343 (2 / 2). |
+
+Patch 6 changes the result of #343 in these places:
+
+- **Fault handler** (`sigsegv.cpp`, 113 / 56): #343 emulates faulting accesses for a few instruction forms. Ours replaces that code, covers more of them and only accepts faults from JIT code.
+- **Address check** (`basic-` and `ppc-dyngen-ops-x86_64_macos.hpp`, 155 / 196): replaces the check in upstream's macOS opcodes with a shorter one without a jump, and adapts the 39 opcodes which contain it. #343 uses these opcodes unchanged.
+- **Startup** (`main_unix.cpp`, 12 / 5) **and address translation** (`vm.hpp`, 2 / 0): keep Kernel Data at its real address and default to Wayland.
+
+In total, patch 6 replaces 61 of the 276 lines added by patch 5. The other 215 are used as guimaraeslucas wrote them.
 
 ### MacBench 5 results
 

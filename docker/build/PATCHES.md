@@ -5,11 +5,11 @@ The AppImages are built from the branch `appimage` of [Korkman/macemu](https://g
 | Branch | Affects |
 |---|---|
 | [phantom-keys](https://github.com/Korkman/macemu/commits/phantom-keys) | BasiliskII and SheepShaver, all platforms |
-| [jit-preserve-r15](https://github.com/Korkman/macemu/commits/jit-preserve-r15) | SheepShaver x86_64 |
-| [lowmem-redirect](https://github.com/Korkman/macemu/commits/lowmem-redirect) | `SheepShaver-lowmem`, the second SheepShaver binary in the x86_64 AppImage |
 | [bundled-keycodes](https://github.com/Korkman/macemu/commits/bundled-keycodes) | BasiliskII and SheepShaver, all platforms |
 
 A workflow in that repository merges them with upstream daily. If a branch no longer merges, the workflow fails and `appimage` stays at its last version, so builds continue with older source. The [README](https://github.com/Korkman/macemu/blob/sync/README.md) there explains how to change, add or remove a branch. Each AppImage contains the exact commit it was built from in `usr/local/share/version-macemu`.
+
+Upstream merged two more changes, which were made for these AppImages, on 2026-12-26. They are described here too, because the x86_64 AppImage depends on them: [jit-preserve-r15](#jit-preserve-r15) and [lowmem-redirect](#lowmem-redirect).
 
 The emulators are licensed separately from this repository, and so are these changes.
 
@@ -43,7 +43,7 @@ They also print the SDL video driver in use to the terminal.
 **Change:** saves `r15` when entering JIT code, in the Linux and macOS opcode files. It does not affect speed noticeably.
 
 **Origin:** written for these AppImages.
-**Can be dropped when:** upstream saves `r15`.
+**Upstream status:** merged in [macemu pull request #350](https://github.com/kanjitalk755/macemu/pull/350).
 
 ## lowmem-redirect
 
@@ -61,12 +61,11 @@ Without the option, the compiled code does not change, so the regular `SheepShav
 **Cost:** redirecting makes JIT memory accesses slower. See the [MacBench 5 results](#macbench-5-results). In a synthetic test with a lot of memory accesses, code takes about 25% longer. Code without memory accesses is not affected. The address check deliberately contains no jump: large programs have more checks than the CPU can predict jumps for, and with a jump the same test took up to four times as long. Because of this cost, the x86_64 AppImage contains both binaries, and a dialog on startup lets users choose.
 
 **Origin:** based on [macemu pull request #343](https://github.com/kanjitalk755/macemu/pull/343) by [guimaraeslucas](https://github.com/guimaraeslucas). See [Sources and our changes](#sources-and-our-changes).
-**Upstream status:** #343 was declined on 2026-12-21 because of the speed cost, and because Linux has a workaround (changing the system settings).
-**Can be dropped when:** upstream runs on x86_64 Linux without mapping page zero.
+**Upstream status:** merged in [macemu pull request #349](https://github.com/kanjitalk755/macemu/pull/349), as an option which is off by default. The original #343 was declined on 2026-12-21 because of the speed cost, and because Linux has a workaround (changing the system settings).
 
 i386 has no such binary and always needs access to low memory.
 
-**Building without it:** `sudo SKIP_LOWMEM_BINARY=y ./compile x86_64` leaves out the second binary. The dialog then only offers ways to allow low memory access, as on i386.
+**Building without it:** `SKIP_LOWMEM_BINARY=y ./compile x86_64` leaves out the second binary. The dialog then only offers ways to allow low memory access, as on i386.
 
 ### Sources and our changes
 

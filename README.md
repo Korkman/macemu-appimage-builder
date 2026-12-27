@@ -6,7 +6,7 @@ Builds the popular classic Macintosh emulators BasiliskII (68k Macs) and SheepSh
 from source ([kanjitalk755's repo](https://github.com/kanjitalk755/macemu) with [a few changes](docker/build/PATCHES.md)) for 32-/64-bit x86 and 64-bit ARM Linux and creates AppImages which run instantly on many Linux desktops.
 
 ## Mac emulator comparison table
-More Mac emulators are available, most of them as AppImages, with varying feature sets (OS 9.2, OS X, sound input, ...). See the [comparison table](ALTERNATIVES.md).
+More Mac emulators are available, many of them as AppImages, with varying feature sets (OS 9.2, OS X, sound input, ...). See the [comparison table](ALTERNATIVES.md).
 
 ## Usage
 Download the [latest builds](https://github.com/Korkman/macemu-appimage-builder/releases). The continuous release is updated within about a day when the emulators or this repository change. Its page lists the versions it was built from.

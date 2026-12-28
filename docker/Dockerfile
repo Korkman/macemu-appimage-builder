@@ -263,7 +263,7 @@ COPY build/AppRun.sh          /build/AppRun.sh
 # extra files added to AppDir
 # replaces the older file from the macemu source, see MACEMU_KEYCODES in AppRun.sh
 COPY build/keycodes AppDir/usr/local/share/BasiliskII/keycodes
-COPY build/BasiliskII.appdata.xml    AppDir/usr/share/metainfo/
+COPY build/com.github.korkman.macemu.basiliskii.appdata.xml AppDir/usr/share/metainfo/
 COPY build/BasiliskIIGUI.png         AppDir/usr/share/icons/
 COPY build/BasiliskII.desktop.in     AppDir/BasiliskII.desktop.in
 COPY build/BasiliskIIGUI.desktop.in  AppDir/BasiliskIIGUI.desktop.in
@@ -367,7 +367,7 @@ COPY build/AppRun.sh           /build/AppRun.sh
 # extra files added to AppDir
 # replaces the older file from the macemu source, see MACEMU_KEYCODES in AppRun.sh
 COPY build/keycodes AppDir/usr/local/share/SheepShaver/keycodes
-COPY build/SheepShaver.appdata.xml   AppDir/usr/share/metainfo/
+COPY build/com.github.korkman.macemu.sheepshaver.appdata.xml AppDir/usr/share/metainfo/
 COPY build/SheepShaverGUI.png        AppDir/usr/share/icons/
 COPY build/SheepShaver.desktop.in    AppDir/SheepShaver.desktop.in
 COPY build/SheepShaverGUI.desktop.in AppDir/SheepShaverGUI.desktop.in

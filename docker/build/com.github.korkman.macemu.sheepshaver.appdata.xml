@@ -21,11 +21,11 @@
       <li>Serial drivers SCSI Manager (old-style) emulation</li>
     </ul>
     <p>
-      Authorship: This build was compiled by https://github.com/Korkman/macemu-appimage-builder from https://github.com/kanjitalk755/macemu which is a fork of the official https://github.com/cebix/macemu.
+      Authorship: This build was compiled by Korkman (macemu-appimage-builder) from the macemu fork of kanjitalk755, which is based on the original macemu by cebix.
     </p>
   </description>
 
-  <launchable type="desktop-id">com.github.korkman.macemu.sheepshaver.desktop</launchable>
+  <launchable type="desktop-id">SheepShaver.desktop</launchable>
 
   <screenshots>
     <screenshot type="default">
